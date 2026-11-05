@@ -86,17 +86,20 @@ end
 
 -- guid is plain or nil; the caller tests secrecy. Returns whether the mob
 -- changed and whether "the same mob" can be trusted, and remembers this read.
--- With a secret GUID only `target` is trusted: the generation sees its every
--- change, while a boss slot or a derived token can point at another mob unseen.
+-- Only two plain GUIDs that differ prove a new mob. A moved generation or token
+-- with a secret GUID can still be the same mob, and a new mob rearms the 80%
+-- warning, so doubt counts as the same mob. With a secret GUID only an unmoved
+-- `target` is trusted: the generation sees its every change, while a boss slot
+-- or a derived token can point at another mob unseen.
 function DM.ThreatMobChange(prev, guid, gen, token)
     local bothPlain = guid ~= nil and prev.guid ~= nil
-    local changed
+    local changed = bothPlain and guid ~= prev.guid
+    local trusted
     if bothPlain then
-        changed = guid ~= prev.guid
+        trusted = not changed
     else
-        changed = gen ~= prev.gen or token ~= prev.token
+        trusted = token == "target" and prev.token == "target" and gen == prev.gen
     end
-    local trusted = not changed and (bothPlain or token == "target")
     prev.guid, prev.gen, prev.token = guid, gen, token
     return changed, trusted
 end

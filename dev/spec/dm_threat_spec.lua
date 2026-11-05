@@ -229,16 +229,20 @@ describe("Threat warnings", function()
         })
     end)
 
-    it("judges a mob by plain GUID, else by target generation and token", function()
+    it("finds a new mob only by two plain GUIDs, and trusts a secret one only on an unmoved target", function()
         local cases = {
-            { name = "first read", prev = {}, guid = "A", gen = 1, token = "target", changed = true, trusted = false },
+            { name = "first read", prev = {}, guid = "A", gen = 1, token = "target", changed = false, trusted = false },
+            { name = "secret after plain, same target", prev = { guid = "A", gen = 1, token = "target" }, gen = 1, token = "target", changed = false, trusted = true },
+            { name = "secret, boss slot kept, target moved", prev = { gen = 1, token = "boss1" }, gen = 2, token = "boss1", changed = false, trusted = false },
+            { name = "secret, friendly target moved", prev = { gen = 1, token = "targettarget" }, gen = 2, token = "targettarget", changed = false, trusted = false },
+            { name = "plain after secret, target moved", prev = { gen = 1, token = "target" }, guid = "A", gen = 2, token = "target", changed = false, trusted = false },
             { name = "same plain GUID, derived token", prev = { guid = "A", gen = 1, token = "targettarget" }, guid = "A", gen = 2, token = "targettarget", changed = false, trusted = true },
             { name = "new plain GUID", prev = { guid = "A", gen = 1, token = "target" }, guid = "B", gen = 1, token = "target", changed = true, trusted = false },
             { name = "secret, same target", prev = { gen = 1, token = "target" }, gen = 1, token = "target", changed = false, trusted = true },
             { name = "secret, same boss slot", prev = { gen = 1, token = "boss2" }, gen = 1, token = "boss2", changed = false, trusted = false },
             { name = "plain, same boss", prev = { guid = "A", gen = 1, token = "boss2" }, guid = "A", gen = 1, token = "boss2", changed = false, trusted = true },
-            { name = "secret, target changed", prev = { gen = 1, token = "target" }, gen = 2, token = "target", changed = true, trusted = false },
-            { name = "secret, token changed", prev = { gen = 1, token = "target" }, gen = 1, token = "boss1", changed = true, trusted = false },
+            { name = "secret, target changed", prev = { gen = 1, token = "target" }, gen = 2, token = "target", changed = false, trusted = false },
+            { name = "secret, token changed", prev = { gen = 1, token = "target" }, gen = 1, token = "boss1", changed = false, trusted = false },
             { name = "secret, derived token", prev = { gen = 1, token = "targettarget" }, gen = 1, token = "targettarget", changed = false, trusted = false },
             { name = "plain after secret", prev = { gen = 1, token = "target" }, guid = "A", gen = 1, token = "target", changed = false, trusted = true },
         }
@@ -247,6 +251,24 @@ describe("Threat warnings", function()
             assert.equals(c.changed, changed, c.name .. ": changed")
             assert.equals(c.trusted, trusted, c.name .. ": trusted")
             assert.equals(c.token, c.prev.token, c.name .. ": remembers the token")
+        end
+
+        -- Secret GUIDs at 85% throughout: the warning plays once, however the
+        -- generation and the token move, together or apart.
+        local prev, state = {}, {}
+        local steps = {
+            { token = "boss1", gen = 1, fire = true },
+            { token = "boss1", gen = 2, fire = false },
+            { token = "target", gen = 3, fire = false },
+            { token = "target", gen = 4, fire = false },
+            { token = "targettarget", gen = 4, fire = false },
+            { token = "targettarget", gen = 5, fire = false },
+            { token = "boss1", gen = 5, fire = false },
+        }
+        for i, s in ipairs(steps) do
+            local changed, trusted = DM.ThreatMobChange(prev, nil, s.gen, s.token)
+            local fire80 = DM.ThreatWarnStep(state, changed, trusted, 85, false, false)
+            assert.equals(s.fire, fire80, "secret identity, step " .. i)
         end
     end)
 end)
