@@ -138,6 +138,12 @@ local function Sync(force)
     end
     guideTextDue = false
 
+    -- Stopping resets the compare above, so a refused map comes back every call.
+    if (force or changed) and not W.CanPlace(map) then
+        StopGuide()
+        return
+    end
+
     local title, quest, objectives = ReadDetails(element)
     if force or changed then
         details = { guide = true, quest = quest, objectives = objectives, title = title }

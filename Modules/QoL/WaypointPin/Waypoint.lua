@@ -57,15 +57,22 @@ local function SendToTomTom(title, map, x, y, note)
     return true
 end
 
+local function ReadPoint()
+    local point = C_Map.GetUserWaypoint()
+    if not point or not point.position then return nil end
+    return point.uiMapID, point.position.x, point.position.y
+end
+
 local function SetNow(title, map, x, y, note, icon, source, details)
     local store = KE:GetCharStore(true)
     local oldPlaced, oldDetails = store and store.WaypointPlaced, placedDetails
-    if store then
-        store.WaypointPlaced = { title = title, note = note, icon = icon, map = map, x = x, y = y, source = source }
-    end
+    local placed = { title = title, note = note, icon = icon, map = map, x = x, y = y, source = source }
+    if store then store.WaypointPlaced = placed end
     placedDetails = details
-    -- The game can refuse a write its own check allowed; nothing changes then.
-    if not C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(map, x / 100, y / 100)) then
+    -- The game can refuse a write its own check allowed; unless its waypoint is
+    -- already on this spot, nothing changes then.
+    local wasSet = C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(map, x / 100, y / 100))
+    if not Rules.WriteTook(wasSet, placed, ReadPoint()) then
         if store then store.WaypointPlaced = oldPlaced end
         placedDetails = oldDetails
         return false
@@ -124,12 +131,6 @@ local function SetOrHold(title, map, x, y, note, icon, source, details)
         return true
     end
     return false, SetNow(title, map, x, y, note, icon, source, details)
-end
-
-local function ReadPoint()
-    local point = C_Map.GetUserWaypoint()
-    if not point or not point.position then return nil end
-    return point.uiMapID, point.position.x, point.position.y
 end
 
 local function PlaceStop()
@@ -204,8 +205,10 @@ function W.Place(title, map, x, y, note, icon)
     local plan = Rules.PlanPlace(pinRunning, TomTomMethod("AddWaypoint") ~= nil, canSet)
     if plan == "refuse" then return Refuse("map") end
 
-    -- Older state ends only once this placement is certain. A held clear stays:
-    -- TomTom's arrow does not replace the game's waypoint it was meant to remove.
+    -- Older state outlives every refusal but one: it ends before the write, whose
+    -- own event makes the pin read the route, so a write the game then refuses has
+    -- already ended it. A held clear stays: TomTom's arrow does not replace the
+    -- game's waypoint it was meant to remove.
     if plan == "tomtom" and SendToTomTom(title, map, x, y, note) then
         EndRoute()
         if pending ~= CLEAR then DropPending() end

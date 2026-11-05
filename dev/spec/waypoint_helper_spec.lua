@@ -4,17 +4,18 @@
 local L = require("dev.spec._ke_loader")
 
 describe("waypoint helper, when the game refuses the write", function()
-    local W, store, printed, tracked, mapOpen, onHide, wasSet
+    local W, store, printed, tracked, mapOpen, onHide, wasSet, point
     local OLD = { title = "Old", map = 1, x = 10, y = 10 }
     local REFUSED = "That map does not take waypoints."
 
     before_each(function()
         store, printed, tracked = { WaypointPlaced = OLD }, {}, 0
-        mapOpen, onHide, wasSet = false, nil, false
+        mapOpen, onHide, wasSet, point = false, nil, false, nil
         _G.UiMapPoint = { CreateFromCoordinates = function() return {} end }
         _G.C_Map = {
             CanSetUserWaypointOnMap = function() return true end,
             SetUserWaypoint = function() return wasSet end,
+            GetUserWaypoint = function() return point end,
         }
         _G.C_SuperTrack = { SetSuperTrackedUserWaypoint = function() tracked = tracked + 1 end }
         _G.WorldMapFrame = {
@@ -59,6 +60,16 @@ describe("waypoint helper, when the game refuses the write", function()
     it("reports a followed target as refused", function()
         assert.is_false(W.SetFollowed("guide", "Spot", 12, 50, 50))
         assert.equals(OLD, store.WaypointPlaced)
+    end)
+
+    it("counts a refused write as placed when the waypoint is already on that spot", function()
+        point = { uiMapID = 12, position = { x = 0.5, y = 0.5 } }
+        local placed, later = W.Place("Spot", 12, 50, 50)
+        assert.is_true(placed)
+        assert.is_false(later)
+        assert.equals("Spot", store.WaypointPlaced.title)
+        assert.equals(1, tracked)
+        assert.same({}, printed)
     end)
 
     it("records and tracks a write the game takes", function()

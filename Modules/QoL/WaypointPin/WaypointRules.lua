@@ -231,6 +231,11 @@ function Rules.SameSpot(spot, map, x, y)
     return map ~= nil and spot.map == map and Near(x, spot.x) and Near(y, spot.y)
 end
 
+-- The game does not say what it returns for a write on the spot it already holds.
+function Rules.WriteTook(wasSet, spot, map, x, y)
+    return wasSet == true or Rules.SameSpot(spot, map, x, y)
+end
+
 function Rules.RouteOnStop(route, map, x, y)
     local stop = route.stops[route.at]
     return map ~= nil and stop[2] == map and Near(x, stop[3]) and Near(y, stop[4])
