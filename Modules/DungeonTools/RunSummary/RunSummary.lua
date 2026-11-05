@@ -163,6 +163,7 @@ function RS:BeginRun(store, map, name, kind)
     }
     store.open = open
     Rules.AddXP(open, Safe(UnitXP("player")), Safe(UnitXPMax("player")), true)
+    self:PickPar(store, open)
     self:Attach(open)
     return open
 end
@@ -197,6 +198,7 @@ function RS:SaveRun(store, open, announce)
     local record = self:Dungeon(store, open)
     record.runs = record.runs + 1
     open.number = record.runs
+    self:SettleBest(store, open, record, announce)
     table.insert(store.runs, 1, open)
     Rules.TrimRuns(store.runs, Rules.MAX_RUNS)
     if announce and self.PrintLeave then self:PrintLeave(store, open) end
@@ -444,4 +446,158 @@ function RS:OnRosterChanged()
     self:RefreshRoster(open)
     self:ScanDeaths(true)
     self:SyncOptionalEvents()
+end
+
+---------------------------------------------------------------------------------
+-- Par and best
+---------------------------------------------------------------------------------
+
+RUN_EVENTS.ENCOUNTER_START = "OnEncounterStart"
+RUN_EVENTS.ENCOUNTER_END = "OnEncounterEnd"
+RUN_EVENTS.LOOT_HISTORY_UPDATE_DROP = "OnDropUpdate"
+
+function RS:RunSplits(store, run)
+    local account = self:Account()
+    return Rules.NameSplits(Rules.DecodeSplits(run.splits), store.kills, account and account.names)
+end
+
+function RS:ParSplits(store, open)
+    if not open.par then return nil end
+    local account = self:Account()
+    return Rules.NameSplits(Rules.DecodeSplits(open.par.splits), store.kills, account and account.names)
+end
+
+function RS:LastKnownBoss(store, open)
+    local journal = self.JournalFor and self:JournalFor(store, open.map)
+    return Rules.LastKnown(journal, self:ParSplits(store, open))
+end
+
+-- The par is copied onto the run, so a reload or a merged re-entry keeps it.
+function RS:PickPar(store, open)
+    local record = store.dungeons[Rules.PlaceIndex(open.map, open.name)]
+    local best = record and record.best
+    local own = best and { splits = best.splits, clear = best.clear, bosses = best.bosses, source = "best" }
+    local race = self.RaceFor and self:RaceFor(store, open)
+    local teammate = self.TeammateBest and self:TeammateBest(open)
+    open.par = Rules.ChoosePar(race, own, teammate, open.bosses)
+end
+
+local function DeathTotal(run)
+    local total = 0
+    for _, count in pairs(run.deaths or {}) do total = total + count end
+    return total
+end
+
+-- announce is false for a run closed by turning off or at login, which shares nothing.
+function RS:SettleBest(store, open, record, announce)
+    local best = record.best
+    local cleared = Rules.IsCleared(self:LastKnownBoss(store, open), self:RunSplits(store, open))
+    open.outcome = Rules.Outcome(open, best, cleared)
+    if not Rules.IsBetter(open, best) then return end
+    -- Kept so a merged re-entry can compare against the best before this run.
+    open.priorBest, open.setBest = best, true
+    record.best = {
+        clear = open.clear,
+        bosses = open.bosses,
+        deaths = DeathTotal(open),
+        level = open.levelEnd or open.level,
+        class = open.class,
+        splits = open.splits,
+        at = open.left,
+    }
+    if announce and self.OnBestChanged then self:OnBestChanged(store, open) end
+end
+
+---------------------------------------------------------------------------------
+-- Kills
+---------------------------------------------------------------------------------
+
+function RS:OnEncounterStart(_, encounterID)
+    if KE:IsSecretValue(encounterID) then
+        self.fight = nil
+        return
+    end
+    self.fight = { enc = encounterID, at = GetTime() }
+end
+
+function RS:OnEncounterEnd(_, encounterID, encounterName, _, _, success)
+    if KE:IsSecretValue(encounterID) or KE:IsSecretValue(encounterName) or KE:IsSecretValue(success) then
+        self.fight = nil
+        return
+    end
+    local open, store = self:OpenRun()
+    if not open or open.seen or type(encounterID) ~= "number" or type(encounterName) ~= "string" then return end
+    local fight = self.fight
+    self.fight = nil
+    if success ~= 1 then
+        open.wipes = open.wipes + 1
+        self:Changed("foot")
+        return
+    end
+    local now = time()
+    if not open.clockAt then
+        open.clockAt = now
+        self:SyncOptionalEvents()
+    end
+    local elapsed = Rules.ClearTime(open, now)
+    local took = fight and fight.enc == encounterID and math.floor(GetTime() - fight.at + 0.5) or nil
+    local pace = Rules.PaceAt(self:ParSplits(store, open), encounterID, encounterName, elapsed)
+    local record = store.kills[encounterID]
+    if not record then
+        record = { name = encounterName, map = open.map }
+        store.kills[encounterID] = record
+    end
+    Rules.PushKill(record, now, took, open.id, Rules.MAX_KILLS)
+    if took and (not record.best or took < record.best) then
+        record.best, record.bestAt = took, now
+    end
+    -- Made here, not at save, so a first kill reads back during its own visit.
+    self:Dungeon(store, open)
+    open.bosses = open.bosses + 1
+    open.clear = elapsed
+    open.splits = Rules.AppendSplit(open.splits, encounterID, elapsed, pace, took)
+    if pace then open.pace = pace end
+    open.killTimes = open.killTimes or {}
+    open.killTimes[encounterID] = now
+    self:Changed("kill")
+end
+
+---------------------------------------------------------------------------------
+-- Drops
+---------------------------------------------------------------------------------
+
+-- A run's drops per boss are one string: link, tab, winner, newline.
+function RS:DropList(text)
+    local list = {}
+    if type(text) ~= "string" then return list end
+    for link, who in text:gmatch("([^\t\n]+)\t([^\n]+)") do
+        list[#list + 1] = { link = link, who = who }
+    end
+    return list
+end
+
+function RS:OnDropUpdate(_, encounterID)
+    if KE:IsSecretValue(encounterID) then return end
+    local open = self:OpenRun()
+    local killAt = open and open.killTimes and open.killTimes[encounterID]
+    if not killAt or not C_LootHistory or not C_LootHistory.GetSortedDropsForEncounter then return end
+    local drops = C_LootHistory.GetSortedDropsForEncounter(encounterID)
+    if type(drops) ~= "table" then return end
+    local offset = time() - GetTime()
+    local parts = {}
+    for _, drop in ipairs(drops) do
+        local link, start = drop.itemHyperlink, drop.startTime
+        if type(Safe(link)) == "string" and type(Safe(start)) == "number"
+            and Rules.DropInWindow(start / 1000 + offset, killAt) then
+            local winner = drop.winner
+            local name = winner and Safe(winner.playerName)
+            if drop.allPassed then
+                parts[#parts + 1] = link .. "\tall passed"
+            elseif type(name) == "string" then
+                parts[#parts + 1] = link .. "\t" .. (winner.isSelf and "you" or name)
+                if winner.isSelf then self:NoteItem(open, link, true) end
+            end
+        end
+    end
+    open.drops[encounterID] = #parts > 0 and table.concat(parts, "\n") or nil
 end
