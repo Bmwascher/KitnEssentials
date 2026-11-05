@@ -305,6 +305,7 @@ function RS:OnDisable()
     self:HidePreview()
     self:StopTicker()
     if self.timerFrame then self.timerFrame:Hide() end
+    if self.window then self.window:Hide() end
 end
 
 function RS:OnEnteringWorld(_, isLogin, isReload)

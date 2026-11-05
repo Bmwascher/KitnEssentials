@@ -322,6 +322,7 @@ local HELP_ENTRIES = {
     { text = "mt [clearsplits]", feature = "MythicPlusTimer" },
     { text = "skins [verify | rerun <key>]", feature = "SkinAPI" },
     { text = "trash", feature = "DungeonTrash" },
+    { text = "runs", feature = "RunSummary" },
     { text = "conflicts" },
     { text = "resetgui" },
 }
@@ -469,6 +470,13 @@ SlashCmdList["KITNESSENTIALS"] = function(msg)
         if KE.db and KE.db.global then
             KE.db.global.GUIState = { frame = {} }
             KE.db.global._guiReset = true
+        end
+    elseif msg == "runs" and KE:IsFeatureAvailable("RunSummary") then
+        local runSummary = KitnEssentials and KitnEssentials:GetModule("RunSummary", true)
+        if runSummary and runSummary:IsEnabled() then
+            runSummary:OpenWindow()
+        else
+            KE:Print("Run Summary is off. Turn it on under Dungeon Tools.")
         end
     elseif msg == "trash" then
         -- Diagnostic snapshot of the Dungeon Trash tracker (see DTrash:DumpState).
