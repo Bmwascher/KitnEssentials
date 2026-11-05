@@ -156,6 +156,21 @@ describe("waypoint rules", function()
         assert.equals("args", Rules.CheckStops({ good, { "B", 1, 5, 5, {} } }, CanSet, IsPlain))
         assert.equals("args", Rules.CheckStops({}, CanSet, IsPlain))
         assert.equals("args", Rules.CheckStops("x", CanSet, IsPlain))
+        assert.equals("args", Rules.CheckStops({ good, nil, good }, CanSet, IsPlain))
+    end)
+
+    it("copies a route's stops, and fails a saved record the place check refuses", function()
+        local stops = { { "A", 1, 5, 5, "note", 7 } }
+        local copy = Rules.CopyStops(stops)
+        stops[1][3] = "changed"
+        assert.same({ { "A", 1, 5, 5, "note", 7 } }, copy)
+        assert.is_true(Rules.ValidPlaced({ title = "A", map = 1, x = 5, y = 5 }))
+        for _, bad in ipairs({
+            5, "x", { title = 5, map = 1, x = 5, y = 5 }, { title = "A", map = 1, x = "5", y = 5 },
+            { title = "A", map = 1, x = 5 },
+        }) do
+            assert.is_false(Rules.ValidPlaced(bad))
+        end
     end)
 
     it("matches a spot within 0.05, advances a route and ends it at the last stop", function()

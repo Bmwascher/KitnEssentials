@@ -48,7 +48,7 @@ local TEXT_QUEST, TEXT_MAP_PIN = "Quest", "Map Pin"
 local TEXT_CORPSE, TEXT_OTHER = "Your Corpse", "Waypoint"
 local TEXT_ARRIVED = "Arrived"
 local TEXT_USAGE = "Usage: /way [#mapID] x y [label]"
-local TEXT_NO_MAP = "That map does not take waypoints."
+local TEXT_NO_MAP = Rules.TEXT_NO_MAP
 local TEXT_PLACED = "Waypoint placed: %s (%.1f, %.1f)"
 
 local SAMPLE_NAME, SAMPLE_SUB = "Mage Trainer", "Stormwind City"
@@ -223,7 +223,9 @@ local function Retitle()
         target.mark = "dot"
     end
 
-    target.ground = (category == "user" or category == "corpse") and WP.db.GroundLine == true
+    -- The switch draws the line; whether the kind steps aside does not depend on it.
+    target.groundKind = category == "user" or category == "corpse"
+    target.ground = target.groundKind and WP.db.GroundLine == true
     return true
 end
 
@@ -463,7 +465,7 @@ local function EndHoldIfStale()
 end
 
 local function BeginHold()
-    if not pin then return end
+    if not pin or WP.isPreview then return end
     holdGen = holdGen + 1
     local generation = holdGen
     holding, holdStale = true, false
@@ -476,7 +478,7 @@ local function BeginHold()
 
     V.SetDown(pin, false)
     V.SetGround(pin, false)
-    V.SetMarkerPose(pin, 1, 0)
+    V.SetMarkerPose(pin, 1, lastLift or 0)
     V.SetArrived(pin, true)
     V.SetLabels(pin, target.name, sub)
     V.SetYards(pin, TEXT_ARRIVED)
@@ -508,9 +510,10 @@ local function ReadOffset()
 end
 
 local function OnPlayerMap(map)
+    map = Rules.SameMap(map)
     local at = C_Map.GetBestMapForUnit("player")
     while at and at ~= 0 do
-        if at == map then return true end
+        if Rules.SameMap(at) == map then return true end
         local info = C_Map.GetMapInfo(at)
         at = info and info.parentMapID
     end
@@ -589,7 +592,7 @@ local function Tick()
     if clamped or barOn then dx, dy = ReadOffset() end
 
     wasClose = Rules.CloseStep(wasClose, yards)
-    reached = Rules.ReachedStep(reached, yards, db.ArrivalDistance, target.category == "quest", target.ground)
+    reached = Rules.ReachedStep(reached, yards, db.ArrivalDistance, target.category == "quest", target.groundKind)
 
     if IsArrival(yards, db.ArrivalDistance) then
         BeginHold()
@@ -707,9 +710,10 @@ function WP:NAVIGATION_FRAME_CREATED()
     if holding then EndHold() else self:Refresh() end
 end
 
+-- The frame is gone, whatever the getter still reads during this event.
 function WP:NAVIGATION_FRAME_DESTROYED()
     StepTarget("refresh")
-    if holding then EndHoldIfStale() else self:Refresh() end
+    if not holding and not self.isPreview then StandDown() end
 end
 
 -- This may arrive before or after the game's own handler has cleared tracking, so
@@ -718,7 +722,7 @@ function WP:NAVIGATION_DESTINATION_REACHED(_, isWaypoint)
     if isWaypoint or holding or not target.rode then return end
     if target.source == "guide" then return end
     if target.category == "quest" then
-        if not questSounded then
+        if not questSounded and not self.isPreview then
             questSounded = true
             PlayArrival()
         end
@@ -754,6 +758,7 @@ local function WatchPlaced()
 end
 
 function WP:USER_WAYPOINT_UPDATED()
+    W.SyncRoute()
     StepTarget("waypoint")
     WatchPlaced()
     if holding then EndHoldIfStale() else self:Refresh() end

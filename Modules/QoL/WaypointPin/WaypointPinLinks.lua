@@ -17,8 +17,9 @@ local Links = {}
 KE.WaypointPinLinks = Links
 
 local W = KE.Waypoint
+local Rules = KE.WaypointRules
 local GUIDE_ADDON = "RXPGuides"
-local MAX_LINES = 6
+local MAX_LINES = Rules.OBJECTIVE_MAX
 local PERCENT = 100
 local TEXT_GUIDE = "Guide destination"
 local TEXT_ARROW = "TomTom Arrow"
@@ -26,7 +27,7 @@ local TEXT_ARROW = "TomTom Arrow"
 local mod
 local guideHooked, guideDead, guideTextDue, guideEvents, guideWanted
 local lastMap, lastX, lastY, lastTitle, lastGuide, lastStep, details
-local tomtomHooked, tomtomDead, following
+local tomtomHooked, tomtomDead
 local lines = {}
 
 local function GuideOn()
@@ -91,10 +92,6 @@ local function StopGuide()
     lastGuide, lastStep = nil, nil
 end
 
-local function InRange(value)
-    return type(value) == "number" and value == value and value >= 0 and value <= PERCENT
-end
-
 local function ReadProfile(rxp)
     local settings = rxp and Tbl(rxp.settings)
     return settings and Tbl(settings.profile)
@@ -115,7 +112,7 @@ local function Sync(force)
 
     local map, x, y = element.zone, element.x, element.y
     local parent, step = Tbl(element.parent), Tbl(element.step)
-    if type(map) ~= "number" or not InRange(x) or not InRange(y) or element.completed
+    if type(map) ~= "number" or not Rules.InRange(x) or not Rules.InRange(y) or element.completed
         or (parent and (parent.completed or parent.skip))
         or (step and step.active == false) then
         StopGuide()
@@ -239,7 +236,7 @@ local function FollowArrow(uid, title)
     if type(map) ~= "number" or type(x) ~= "number" or type(y) ~= "number" then return end
     title = (type(title) == "string" and title ~= "" and title)
         or (type(uid.title) == "string" and uid.title ~= "" and uid.title) or TEXT_ARROW
-    if W.SetFollowed("tomtom", title, map, x * PERCENT, y * PERCENT) then following = true end
+    W.SetFollowed("tomtom", title, map, x * PERCENT, y * PERCENT)
 end
 
 local function OnCrazyArrow(_, uid, _, title)
@@ -269,7 +266,6 @@ function Links.Stop()
     SetGuideLink(false)
     StopGuide()
     W.ClearFollowed("tomtom")
-    following = false
 end
 
 function Links.ApplySettings()
@@ -279,23 +275,17 @@ function Links.ApplySettings()
         HookTomTom()
     else
         W.ClearFollowed("tomtom")
-        following = false
     end
 end
 
--- The arrow also clears itself in ways no hook can see.
+-- The arrow also clears itself in ways no hook can see. The saved record says what
+-- is followed, so the test still runs after a reload.
 function Links.OnSample()
     guideTextDue = true
-    if not following or not TomTomOn() then return end
-    if not W.IsFollowedCurrent("tomtom") then
-        following = false
-        return
-    end
+    if not TomTomOn() then return end
     local tomtom = _G.TomTom
     if type(tomtom) ~= "table" or type(tomtom.IsCrazyArrowEmpty) ~= "function" then return end
+    if not W.IsFollowedCurrent("tomtom") then return end
     local ok, empty = pcall(tomtom.IsCrazyArrowEmpty, tomtom)
-    if ok and empty then
-        W.ClearFollowed("tomtom")
-        following = false
-    end
+    if ok and empty then W.ClearFollowed("tomtom") end
 end

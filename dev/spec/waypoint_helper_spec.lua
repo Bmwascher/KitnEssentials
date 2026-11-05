@@ -1,9 +1,9 @@
--- Modules/QoL/WaypointPin/Waypoint.lua -- a write the game refuses after its own
--- check passed, which no in-game step can stage. The rest of the helper is thin
--- calls to the game, and smoke.
+-- Modules/QoL/WaypointPin/Waypoint.lua -- guards no in-game step can stage: a write
+-- the game refuses after its own check passed, a bad saved record, a route another
+-- addon's write outdated. The rest of the helper is thin calls to the game, and smoke.
 local L = require("dev.spec._ke_loader")
 
-describe("waypoint helper, when the game refuses the write", function()
+describe("waypoint helper's guards", function()
     local W, store, printed, tracked, mapOpen, onHide, wasSet, point
     local OLD = { title = "Old", map = 1, x = 10, y = 10 }
     local REFUSED = "That map does not take waypoints."
@@ -70,6 +70,30 @@ describe("waypoint helper, when the game refuses the write", function()
         assert.equals("Spot", store.WaypointPlaced.title)
         assert.equals(1, tracked)
         assert.same({}, printed)
+    end)
+
+    it("ends a route the waypoint has left, and keeps one still on its stop", function()
+        wasSet = true
+        W.PlaceRoute("Route", { { "One", 12, 50, 50 }, { "Two", 12, 60, 60 } })
+        point = { uiMapID = 12, position = { x = 0.5, y = 0.5 } }
+        W.SyncRoute()
+        assert.equals("Route", (W.GetRoute()))
+        point = { uiMapID = 12, position = { x = 0.1, y = 0.1 } }
+        W.SyncRoute()
+        assert.is_nil(W.GetRoute())
+    end)
+
+    it("forgets a saved record with a bad field instead of raising an error", function()
+        store.WaypointPlaced = { title = "Bad", map = 12, x = "far", y = 50 }
+        point = { uiMapID = 12, position = { x = 0.5, y = 0.5 } }
+        assert.is_nil(W.GetPlaced())
+        assert.is_nil(store.WaypointPlaced)
+    end)
+
+    it("answers for another source's record without reading the game's waypoint", function()
+        _G.C_SuperTrack.IsSuperTrackingUserWaypoint = function() return true end
+        _G.C_Map.GetUserWaypoint = function() error("read the waypoint") end
+        assert.is_false(W.IsFollowedCurrent("guide"))
     end)
 
     it("records and tracks a write the game takes", function()

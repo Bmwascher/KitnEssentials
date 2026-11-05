@@ -18,6 +18,7 @@ KE.WaypointRules = Rules
 Rules.ARRIVAL_HOLD = 4
 Rules.OBJECTIVE_MAX = 6
 Rules.SAMPLE_TICKS = 10
+Rules.TEXT_NO_MAP = "That map does not take waypoints."
 
 local MIN_CLOSING, MAX_CLOSING, SMOOTH = 1, 60, 0.5
 local STOPPED_BELOW, RUN_SPEED = 0.5, 7
@@ -187,9 +188,11 @@ function Rules.PlanPlace(pinRunning, hasTomTom, canSetOnMap)
     return canSetOnMap and "game" or "refuse"
 end
 
-local function InRange(value)
+function Rules.InRange(value)
     return type(value) == "number" and value >= 0 and value <= PERCENT
 end
+
+local InRange = Rules.InRange
 
 -- NaN and infinity fail the whole-number test.
 function Rules.ValidMap(map)
@@ -212,7 +215,9 @@ end
 
 function Rules.CheckStops(stops, canSet, isPlain)
     if type(stops) ~= "table" or #stops == 0 then return "args" end
-    for _, stop in ipairs(stops) do
+    -- By index, so a hole in the array is a refusal and not a skipped stop.
+    for i = 1, #stops do
+        local stop = stops[i]
         if type(stop) ~= "table" then return "args" end
         if not isPlain(stop[1], stop[2], stop[3], stop[4], stop[5], stop[6]) then return "args" end
         local reason = Rules.CheckPlace(stop[1], stop[2], stop[3], stop[4], stop[5], stop[6])
@@ -222,13 +227,40 @@ function Rules.CheckStops(stops, canSet, isPlain)
     return nil
 end
 
+-- A caller's later edit to its table cannot reach a running route.
+function Rules.CopyStops(stops)
+    local copy = {}
+    for i = 1, #stops do
+        local stop = stops[i]
+        copy[i] = { stop[1], stop[2], stop[3], stop[4], stop[5], stop[6] }
+    end
+    return copy
+end
+
+-- A saved record can come from a hand-edited file or an older shape.
+function Rules.ValidPlaced(placed)
+    if type(placed) ~= "table" then return false end
+    return Rules.CheckPlace(placed.title, placed.map, placed.x, placed.y, placed.note, placed.icon) == nil
+end
+
+-- Maps the game has under two ids.
+local SAME_MAP = { [2665] = 2521 }
+
+function Rules.SameMap(map)
+    return SAME_MAP[map] or map
+end
+
 local function Near(position, spot)
     return abs(position * PERCENT - spot) < SAME_WITHIN
 end
 
 -- x and y are the game's 0 to 1 position; the spot holds percent.
+local function OnSpot(spotMap, spotX, spotY, map, x, y)
+    return map ~= nil and spotMap == map and Near(x, spotX) and Near(y, spotY)
+end
+
 function Rules.SameSpot(spot, map, x, y)
-    return map ~= nil and spot.map == map and Near(x, spot.x) and Near(y, spot.y)
+    return OnSpot(spot.map, spot.x, spot.y, map, x, y)
 end
 
 -- The game does not say what it returns for a write on the spot it already holds.
@@ -238,7 +270,7 @@ end
 
 function Rules.RouteOnStop(route, map, x, y)
     local stop = route.stops[route.at]
-    return map ~= nil and stop[2] == map and Near(x, stop[3]) and Near(y, stop[4])
+    return OnSpot(stop[2], stop[3], stop[4], map, x, y)
 end
 
 function Rules.RouteAfterHold(route)

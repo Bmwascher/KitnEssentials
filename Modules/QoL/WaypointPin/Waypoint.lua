@@ -17,7 +17,7 @@ KE.Waypoint = W
 
 local PLACE_FIELDS = 8
 local FROM = "KitnEssentials"
-local TEXT_NO_WAYPOINTS = "That map does not take waypoints."
+local TEXT_NO_WAYPOINTS = Rules.TEXT_NO_MAP
 local TEXT_LATER = " (placed when you close the map)"
 
 -- Nothing is created until a route starts or a change waits on the open map.
@@ -159,10 +159,14 @@ local function AfterHold(generation)
     end
 end
 
+local function SyncRoute()
+    if route and not Rules.RouteOnStop(route, ReadPoint()) then EndRoute() end
+end
+
 local function OnRouteEvent(_, event, isWaypoint)
     if not route then return end
     if event == "USER_WAYPOINT_UPDATED" then
-        if not Rules.RouteOnStop(route, ReadPoint()) then EndRoute() end
+        SyncRoute()
     elseif not isWaypoint and Rules.RouteOnStop(route, ReadPoint()) then
         routeGeneration = routeGeneration + 1
         local generation = routeGeneration
@@ -239,7 +243,7 @@ function W.PlaceRoute(title, stops)
     EndRoute()
     RemoveOwnTomTom()
     routeGeneration = routeGeneration + 1
-    route = { title = title, stops = stops, at = 1 }
+    route = { title = title, stops = Rules.CopyStops(stops), at = 1 }
     if not watch then
         watch = CreateFrame("Frame")
         watch:SetScript("OnEvent", OnRouteEvent)
@@ -288,12 +292,16 @@ function W.SetPinRunning(on)
     pinRunning = on == true
 end
 
+-- The pin and the route's watcher both take the waypoint event, in an order the
+-- game does not state, so the pin ends an outdated route before it reads one.
+W.SyncRoute = SyncRoute
+
 -- The saved record only while the game's waypoint is still on that spot.
 function W.GetPlaced()
     local store = KE:GetCharStore()
     local placed = store and store.WaypointPlaced
     if not placed then return nil end
-    if Rules.SameSpot(placed, ReadPoint()) then return placed, placedDetails end
+    if Rules.ValidPlaced(placed) and Rules.SameSpot(placed, ReadPoint()) then return placed, placedDetails end
     ForgetPlaced()
     return nil
 end
@@ -301,8 +309,11 @@ end
 function W.IsFollowedCurrent(source)
     if type(pending) == "table" and pending ~= CLEAR then return pending[7] == source end
     if not C_SuperTrack.IsSuperTrackingUserWaypoint() then return false end
-    local placed = W.GetPlaced()
-    return placed ~= nil and placed.source == source
+    -- Another source's record needs no read of the game's waypoint, which makes a table.
+    local store = KE:GetCharStore()
+    local saved = store and store.WaypointPlaced
+    if type(saved) ~= "table" or saved.source ~= source then return false end
+    return W.GetPlaced() ~= nil
 end
 
 function W.SetFollowed(source, title, map, x, y, details)
