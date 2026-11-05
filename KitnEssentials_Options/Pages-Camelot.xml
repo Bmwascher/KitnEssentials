@@ -56,6 +56,7 @@
     <Script file="QoL\GroupTools\GUI-GroupTools.lua" />
     <Script file="QoL\GUI-SecondaryStats.lua" />
     <Script file="QoL\GUI-Scout.lua" />
+    <Script file="QoL\GUI-WaypointPin.lua" />
     <Script file="Skinning\GUI-Tooltips.lua" />
     <Script file="Skinning\DarkTheme\GUI-BlizzardMessages.lua" />
     <Script file="Skinning\DarkTheme\GUI-UIWidgets.lua" />
