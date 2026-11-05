@@ -186,6 +186,8 @@ local FOREVER_ALLOWED = {
     CombatLogger = true,
     MerchantPages = true,
     Scout = true,
+    -- QoL: Waypoint Pin, Forever only.
+    WaypointPin = true,
     -- The Forever-only check id; see FOREVER_ONLY.
     ForeverOnlyProbe = true,
 }
@@ -194,6 +196,7 @@ local FOREVER_ALLOWED = {
 -- only in the two camelot lists, and a row in its matching section. The check
 -- id ForeverOnlyProbe has no module, page or row.
 local FOREVER_ONLY = {
+    WaypointPin = true,
     ForeverOnlyProbe = true,
     Scout = true,
 }
