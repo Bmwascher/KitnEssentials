@@ -6,7 +6,7 @@
 -- ║           path (secret-safe SetValue + text gating) is   ║
 -- ║           built in the next chunk. Each window is a      ║
 -- ║           header + scroll viewport + content child, with ║
--- ║           up to BAR_POOL_SIZE bars built on demand, laid ║
+-- ║           up to its cap of bars built on demand, laid    ║
 -- ║           out top-to-bottom on the pixel grid.           ║
 -- ╚══════════════════════════════════════════════════════════╝
 
@@ -64,8 +64,9 @@ local nickByGUID = {}
 ---------------------------------------------------------------------------------
 -- Constants
 --
--- BAR_POOL_SIZE is the most bar rows a window ever builds; DM:EnsureBars
--- builds them on demand up to it (VisibleBars is clamped against it).
+-- BAR_POOL_SIZE is the most bar rows a window builds, and VisibleBars is clamped
+-- against it. A Threat window may build up to THREAT_ROW_CAP. DM:EnsureBars builds
+-- on demand up to the window's limit.
 -- RANK_STRINGS caches the "N." rank labels so the render path never builds
 -- them per tick.
 ---------------------------------------------------------------------------------
@@ -83,6 +84,9 @@ end
 -- label ranks without rebuilding the strings per tick.
 DM.RANK_STRINGS = RANK_STRINGS
 DM.BAR_POOL_SIZE = BAR_POOL_SIZE
+-- Forty players, forty pets and the pull row. A Threat sort can put the holder
+-- anywhere, so the whole list stays reachable.
+local THREAT_ROW_CAP = 81
 
 -- Sample rows for the settings preview, filling what a window's real rows leave
 -- empty. Plain numbers only and no identity fields, so the hover tip and the
@@ -342,11 +346,12 @@ local function MakeBar(parent, db)
     return bar
 end
 
--- Builds bar rows up to n, capped at the pool size; rows are never destroyed.
+-- Builds bar rows up to n, capped at the window's limit; rows are never destroyed.
 -- Geometry comes from the window's cached snap values, never a frame getter,
 -- so a combat tick can call it.
 function DM:EnsureBars(W, n)
-    if n > BAR_POOL_SIZE then n = BAR_POOL_SIZE end
+    local cap = W._isThreat and THREAT_ROW_CAP or BAR_POOL_SIZE
+    if n > cap then n = cap end
     local built = #W.bars
     if built >= n then return end
     local db = self.db
@@ -908,6 +913,10 @@ function DM:ReapplyBarVisuals(W)
     -- ShowTypeIcon (or the header font) re-evaluates the meter-type glyph + title anchor --
     -- that block is otherwise dirty-gated on meter/session type, which a toggle doesn't move.
     W._headerType = nil
+    if W.threatMsg then
+        KE:ApplyFontToText(W.threatMsg, face, size, outline)
+        W.threatMsg:SetTextColor(0.6, 0.6, 0.6)
+    end
     for i = 1, #W.bars do
         local bar = W.bars[i]
         local row = bar.row
@@ -1494,6 +1503,30 @@ end
 -- Per-attribute dirty caches: only touch a widget when its value actually changed.
 ---------------------------------------------------------------------------------
 
+-- The gray line under a Threat window's rows, made on first need. top is the
+-- height of the rows above it, so a bar height change moves it too.
+function DM:PaintThreatLine(W, text, top)
+    local line = W.threatMsg
+    local db = self.db
+    if not line then
+        line = W.content:CreateFontString(nil, "OVERLAY")
+        line:SetJustifyH("LEFT")
+        line:SetWordWrap(false)
+        KE:ApplyFontToText(line, db and db.FontFace, db and db.FontSize, db and db.FontOutline)
+        line:SetTextColor(0.6, 0.6, 0.6)
+        W.threatMsg = line
+    end
+    if W._threatLineText ~= text or W._threatLineTop ~= top then
+        W._threatLineText, W._threatLineTop = text, top
+        local y = -top - 3
+        line:ClearAllPoints()
+        line:SetPoint("TOPLEFT", W.content, "TOPLEFT", 3, y)
+        line:SetPoint("TOPRIGHT", W.content, "TOPRIGHT", -3, y)
+        line:SetText(text)
+    end
+    line:Show()
+end
+
 -- Repaints one window. Resolves the live per-context config, sets the header to
 -- a readable "<Session> <Type>" label, pulls the cached session (memoized per
 -- Tick by Core), and renders up to VisibleBars (hard-clamped to the pool size)
@@ -1530,6 +1563,12 @@ function DM:RenderWindow(W)
     -- bars red instead of the classless gray fallback -- it reads as the
     -- "enemy" view at a glance. Plain enum compare; stashed for the per-bar color block.
     W._isEnemyTaken = (meterType == Enum.DamageMeterType.EnemyDamageTaken)
+    local isThreat = meterType == self.THREAT_TYPE
+    -- Here, not in Tick: a deferred render is the first to learn of a new view.
+    if isThreat ~= (W._isThreat == true) then
+        W._isThreat = isThreat
+        self:SyncThreatWatch()
+    end
 
     -- Keep the frame/viewport sized to the live appearance DB (dirty-gated, so a
     -- steady config is free). Without a size the body collapses and bars vanish.
@@ -1570,6 +1609,7 @@ function DM:RenderWindow(W)
         -- W._headerType so a live "Theme Color Header" toggle (or a theme change)
         -- re-enters this block and repaints; a meter-type switch keeps it correct too.
         self:ApplyHeaderColor(W)
+        W._threatTitle = nil
     end
 
     -- Segment/history: W._curSessionID pins a specific stored session
@@ -1579,6 +1619,11 @@ function DM:RenderWindow(W)
     -- whose live session emptied (post-encounter finalize) shows the newest
     -- stored session instead of blanking out.
     local session = self:ResolveRenderSession(W, cfg, meterType)
+
+    if isThreat and session and session.title ~= W._threatTitle then
+        W._threatTitle = session.title
+        W.header:SetText(session.title)
+    end
 
     -- Combat clock (display-position-1 window only; see UpdateCombatClock).
     -- Placed AFTER the session resolution, and that is load-bearing twice over:
@@ -1593,7 +1638,15 @@ function DM:RenderWindow(W)
     -- While the settings are open out of combat, sample rows fill whatever the
     -- real rows leave of the viewport; the real rows keep all their behavior.
     local sampling = self._guiPreview and not InCombatLockdown() and not self._ticker
+    -- Threat has no amounts to continue below, so its samples fill from the top.
+    local threatSampling = isThreat and sampling
+    local threatSampleMax
+    if threatSampling then
+        sources, threatSampleMax = self.ThreatSampleRows(self.db and self.db.Threat and self.db.Threat.Bars)
+    end
     if not sources and sampling then sources = NO_SOURCES end
+    local threatLine = isThreat and not threatSampling and session and session.emptyText or nil
+    if not threatLine and W.threatMsg then W.threatMsg:Hide() end
     -- Sources per class in the session, excluding the player's own. The roster
     -- side excludes the player too; counting one population against the other is
     -- what made a player and an ally of the same class refuse each other.
@@ -1650,13 +1703,14 @@ function DM:RenderWindow(W)
         sources = rev
     end
 
-    -- Render the FULL source list, clamped only by the pool size (40). VisibleBars
+    -- Render the FULL source list, clamped only by the window's limit (40, or
+    -- THREAT_ROW_CAP in a Threat window). VisibleBars
     -- sizes the window (LayoutWindow); rows beyond the viewport land in the scroll
     -- overflow so a raid's whole roster is reachable by wheel -- previously the count
     -- was also clamped to VisibleBars, which left a standalone window with zero
     -- scroll range and the rest of the raid unreachable. #sources is a plain length
     -- (combatSources is a normal array; only the amount FIELDS are secret).
-    local count = math_min(#sources, self.BAR_POOL_SIZE)
+    local count = math_min(#sources, isThreat and THREAT_ROW_CAP or self.BAR_POOL_SIZE)
 
     -- The FULL source list: not the viewport, and not the bar pool either.
     -- isLocalPlayer and classFilename are both NeverSecret, so this reads nothing
@@ -1700,8 +1754,13 @@ function DM:RenderWindow(W)
     -- the body edge (no bleed into the next stacked window).
     local stride = W._snapStride or 1
     if stride <= 0 then stride = 1 end
-    local span = DM.RowSpan(count, stride, W._snapSpacing)
     local viewH = (W.body and W.body:GetHeight()) or 0
+    -- The empty line takes a row slot, so the wheel reaches it below a full window.
+    -- Under two rows of room it takes none: the own-row pin stops at the last data
+    -- row, so scrolling onto the line would take the own row off screen.
+    local lineSlot = threatLine and viewH >= DM.RowSpan(2, stride, W._snapSpacing)
+    local span = DM.RowSpan(lineSlot and count + 1 or count, stride, W._snapSpacing)
+    if threatLine then self:PaintThreatLine(W, threatLine, count * stride) end
     W._scrollMax = math_max(0, span - viewH)
     if W.body then
         local cur = W.body:GetVerticalScroll() or 0
@@ -1754,10 +1813,12 @@ function DM:RenderWindow(W)
     -- player's own row is meaningful for their role -- Damage views pin
     -- DAMAGER/TANK, Healing views pin HEALER, every other view never pins.
     local pinSource, pinRank, pinSlot
-    if self.db and self.db.AlwaysShowSelf and count >= 1 and not isDeaths then
+    if self.db and (self.db.AlwaysShowSelf or isThreat) and count >= 1 and not isDeaths then
         local pinRoles = PIN_ROLES[meterType]
         local allowPin = false
-        if pinRoles then
+        if isThreat then
+            allowPin = true
+        elseif pinRoles then
             -- The player's OWN assigned role: a plain string ("TANK" / "HEALER" /
             -- "DAMAGER" / "NONE"), read fresh each tick so a role swap applies on
             -- the next paint. "NONE" (solo / world content, no assigned role)
@@ -1767,7 +1828,14 @@ function DM:RenderWindow(W)
         end
         if allowPin then
             local inView = false
-            for i = firstVis, lastVis do
+            local viewFirst, viewLast = firstVis, lastVis
+            -- firstVis and lastVis carry a culling margin past the viewport; a Threat
+            -- own row must be wholly on screen.
+            if isThreat and viewH > 0 and span > viewH + 0.5 then
+                viewFirst = math_ceil(scroll / stride) + 1
+                viewLast = math_min(count, math_floor((scroll + viewH - DM.RowSpan(0, stride, W._snapSpacing)) / stride))
+            end
+            for i = viewFirst, viewLast do
                 local s = sources[i]
                 if s and s.isLocalPlayer then inView = true; break end
             end
@@ -1797,11 +1865,12 @@ function DM:RenderWindow(W)
     -- filled + shown; sample rows take the slots after the real ones while
     -- sampling; everything else is hidden (no stale bar lingers).
     local maxAmount = session and session.maxAmount
+    if threatSampling then maxAmount = threatSampleMax end
     -- The scroll range above follows the real rows only, so they never scroll.
     -- Every bar-pool slot below the real rows gets a sample row; the body
     -- ScrollFrame clips those past the window's bottom.
     local nSamples, samples, sampleMax = 0, nil, nil
-    if sampling then
+    if sampling and not isThreat then
         nSamples = DM.SampleCount(BAR_POOL_SIZE, count)
         local real = sources[count]
         samples, sampleMax = DM.SampleRows(W, nSamples, count, isDeaths, real and real.totalAmount, maxAmount)
@@ -1811,6 +1880,10 @@ function DM:RenderWindow(W)
     -- is on screen.
     W._sampleShown = nSamples > 0 or nil
     W._realCount = count
+    if threatSampling then
+        W._sampleShown = true
+        W._realCount = 0
+    end
     local lastRow = math_max(lastVis, count + nSamples)
     -- A list longer than the viewport, or a scroll, needs rows not built yet.
     if lastRow > #W.bars then self:EnsureBars(W, lastRow) end
