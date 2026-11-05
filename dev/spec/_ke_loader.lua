@@ -278,6 +278,14 @@ function L.loadDMHistory(overrides)
     return DM, KE
 end
 
+-- Modules/Skinning/DamageMeter/Threat.lua on top of a loaded DM Core. Specs reach
+-- only its pure rules; the read runs in game. Returns DM, KE.
+function L.loadDMThreat(overrides)
+    local DM, KE = L.loadDMCore(overrides)
+    helpers.loadModule("Modules/Skinning/DamageMeter/Threat.lua", KE)
+    return DM, KE
+end
+
 -- Modules/Skinning/DamageMeter/Dock.lua on top of a loaded DM Core. Dock.lua reads
 -- KE:PixelSnap at file scope and captures five platform globals as upvalues, so
 -- each must exist BEFORE the load; loadDMCore already supplies three of the
