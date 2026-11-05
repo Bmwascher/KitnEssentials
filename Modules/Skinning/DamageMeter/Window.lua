@@ -927,6 +927,9 @@ function DM:ReapplyBarVisuals(W)
         -- The name gap is pixel-snapped and the layout key does not carry the pixel
         -- size, so a settings apply is what re-snaps it.
         bar._layoutKey = nil
+        bar._threatValKey = nil
+        bar._threatBlockText = nil
+        bar._threatOutlineSet = nil
     end
 
     -- The detail panel (Detail.lua) is lazily built once on first bar click, so it
@@ -1838,6 +1841,83 @@ function DM:RenderWindow(W)
     end
 end
 
+local THREAT_BLOCK_COLORS = {
+    amber = { 0xB4 / 255, 0x79 / 255, 0x0A / 255 },
+    red = { 0xC8 / 255, 0x23 / 255, 0x1C / 255 },
+}
+local THREAT_BLOCK_PAD = 6
+
+-- The number's color, the block behind it and the own-row outline. All of a
+-- Threat row's text is plain, so its width can be read.
+function DM:PaintThreatValue(bar, src, db)
+    local row = bar.row
+    bar._threatDressed = true
+    local tier = src.threatBlock
+
+    local tcol = db.BarTextColor
+    local colorKey = (tier and "white") or tcol
+    if bar._threatValKey ~= colorKey then
+        bar._threatValKey = colorKey
+        -- The next non-Threat paint sets the bar text color again.
+        bar._cachedValColorTbl = nil
+        if tier then
+            row.value:SetTextColor(1, 1, 1)
+        else
+            row.value:SetTextColor((tcol and tcol[1]) or 1, (tcol and tcol[2]) or 1, (tcol and tcol[3]) or 1)
+        end
+    end
+
+    local block = bar.threatBlock
+    if tier then
+        if not block then
+            block = row.fill:CreateTexture(nil, "OVERLAY", nil, -1)
+            block:SetTexture("Interface\\Buttons\\WHITE8X8")
+            block:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 0)
+            block:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
+            bar.threatBlock = block
+        end
+        if bar._threatBlockTier ~= tier then
+            bar._threatBlockTier = tier
+            local c = THREAT_BLOCK_COLORS[tier]
+            block:SetVertexColor(c[1], c[2], c[3], 1)
+        end
+        if bar._threatBlockText ~= src.threatText then
+            bar._threatBlockText = src.threatText
+            block:SetWidth(KE:PixelSnap(math_ceil(row.value:GetStringWidth() or 0) + THREAT_BLOCK_PAD))
+        end
+        block:Show()
+    elseif block then
+        block:Hide()
+    end
+
+    local outline = bar.threatOutline
+    if src.isLocalPlayer == true then
+        if not outline then
+            outline = CreateFrame("Frame", nil, row, "BackdropTemplate")
+            outline:SetAllPoints(row)
+            outline:SetFrameLevel(row:GetFrameLevel() + 3)
+            bar.threatOutline = outline
+        end
+        if not bar._threatOutlineSet then
+            bar._threatOutlineSet = true
+            outline:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = KE:GetPixelSize() })
+            local r, g, b = KE:GetAccentColor("theme")
+            outline:SetBackdropBorderColor(r, g, b, 1)
+        end
+        outline:Show()
+    elseif outline then
+        outline:Hide()
+    end
+end
+
+function DM:ClearThreatDress(bar)
+    bar._threatDressed = nil
+    bar._threatValKey = nil
+    bar._cachedValColorTbl = nil
+    if bar.threatBlock then bar.threatBlock:Hide() end
+    if bar.threatOutline then bar.threatOutline:Hide() end
+end
+
 -- Fills one bar row from a single (pre-sorted) source. `i` is the source's rank
 -- (the API already sorted descending by amount -- never re-sort). Every field
 -- that can be secret in combat (totalAmount, amountPerSecond, maxAmount, the
@@ -1921,20 +2001,21 @@ function DM:RenderBar(W, bar, i, src, maxAmount)
     -- Enemy Damage Taken view tints class-less bars red -- Class color mode only;
     -- Custom/Theme keep the user's chosen color. The "\3" sentinel folds this into the dirty
     -- key so a bar reused across a view switch (or once a source resolves a class) repaints.
-    local enemyTint = W._isEnemyTaken and not classColor and colorMode ~= "Custom" and colorMode ~= "Theme"
-    local colorKey = (colorMode == "Custom" and "\1") or (colorMode == "Theme" and "\2")
-        or (enemyTint and "\3") or classFile or "?"
+    -- The pull row marks a line, not a person, so it stays red in every mode.
+    local enemyTint = src.threatPull or (W._isEnemyTaken and not classColor and colorMode ~= "Custom" and colorMode ~= "Theme")
+    local colorKey = (enemyTint and "\3") or (colorMode == "Custom" and "\1") or (colorMode == "Theme" and "\2")
+        or classFile or "?"
     if bar._cachedColorClass ~= colorKey then
         bar._cachedColorClass = colorKey
         local r, g, b
-        if colorMode == "Custom" then
+        if enemyTint then
+            -- Class-less source in the Enemy Damage Taken view, or the pull row: red (0xDD/0x31/0x31).
+            r, g, b = 0xDD / 255, 0x31 / 255, 0x31 / 255
+        elseif colorMode == "Custom" then
             local bc = db.BarColor
             r, g, b = (bc and bc[1]) or 0.6, (bc and bc[2]) or 0.6, (bc and bc[3]) or 0.6
         elseif colorMode == "Theme" then
             r, g, b = KE:GetAccentColor("theme")
-        elseif enemyTint then
-            -- Class-less source in the Enemy Damage Taken view: red (0xDD/0x31/0x31).
-            r, g, b = 0xDD / 255, 0x31 / 255, 0x31 / 255
         else
             r, g, b = (classColor and classColor.r) or 0.6, (classColor and classColor.g) or 0.6, (classColor and classColor.b) or 0.6
         end
@@ -2098,7 +2179,7 @@ function DM:RenderBar(W, bar, i, src, maxAmount)
         local sn = self._selfNick
         if sn == nil then sn = self:ResolveSelfNickname() end
         if sn then nick = sn end
-    elseif not src.isSample then
+    elseif not src.isSample and not src.threatPet then
         local guid = bar._sourceGUID
         -- Truthiness FIRST, never ==/~= -- the GUID itself can be SECRET
         -- (creature rows in instances), and an equality compare on a secret
@@ -2232,7 +2313,9 @@ function DM:RenderBar(W, bar, i, src, maxAmount)
     -- (string, isSecret): a secret string is set unconditionally with the cache
     -- nulled; a plain one is dirty-checked.
     local v, vIsSecret
-    if W._isDeaths then
+    if W._isThreat then
+        v, vIsSecret = src.threatText or "", false
+    elseif W._isDeaths then
         if W._isOverall then
             v, vIsSecret = "", false
         else
@@ -2268,21 +2351,29 @@ function DM:RenderBar(W, bar, i, src, maxAmount)
     -- Dirty-cached on the table reference: the GUI replaces db.BarTextColor with a fresh
     -- table on edit, and ReapplyBarVisuals nils this cache after re-applying the font (which
     -- resets the FontString color), so both a color change and a font change repaint next tick.
-    local tcol = db.BarTextColor
-    if bar._cachedValColorTbl ~= tcol then
-        bar._cachedValColorTbl = tcol
-        row.value:SetTextColor((tcol and tcol[1]) or 1, (tcol and tcol[2]) or 1, (tcol and tcol[3]) or 1)
+    if W._isThreat then
+        self:PaintThreatValue(bar, src, db)
+    else
+        if bar._threatDressed then self:ClearThreatDress(bar) end
+        local tcol = db.BarTextColor
+        if bar._cachedValColorTbl ~= tcol then
+            bar._cachedValColorTbl = tcol
+            row.value:SetTextColor((tcol and tcol[1]) or 1, (tcol and tcol[2]) or 1, (tcol and tcol[3]) or 1)
+        end
     end
 
     -- Rank: "N." label, dirty-cached on the displayed rank (i, passed from the
     -- render loop). Visibility tracks ShowRank every tick.
     if db.ShowRank then
-        if bar._cachedSlot ~= i then
-            bar._cachedSlot = i
-            -- i is the displayed rank (a plain integer — never secret). A pinned
+        -- Threat ranks count people, so the pull row takes 0 (blank) and shifts no one.
+        local shownRank = i
+        if W._isThreat then shownRank = src.threatRank or 0 end
+        if bar._cachedSlot ~= shownRank then
+            bar._cachedSlot = shownRank
+            -- The displayed rank (a plain integer — never secret). A pinned
             -- player can rank beyond the 40-entry RANK_STRINGS cache, so fall back
             -- to building the label; tostring on a plain int is taint-safe.
-            row.rank:SetText(self.RANK_STRINGS[i] or (i .. "."))
+            row.rank:SetText(shownRank > 0 and (self.RANK_STRINGS[shownRank] or (shownRank .. ".")) or "")
         end
         -- Visibility transition-gated (see ShowName above).
         if bar._rankShown ~= true then bar._rankShown = true; row.rank:Show() end
