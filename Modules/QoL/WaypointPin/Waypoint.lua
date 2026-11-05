@@ -59,12 +59,19 @@ end
 
 local function SetNow(title, map, x, y, note, icon, source, details)
     local store = KE:GetCharStore(true)
+    local oldPlaced, oldDetails = store and store.WaypointPlaced, placedDetails
     if store then
         store.WaypointPlaced = { title = title, note = note, icon = icon, map = map, x = x, y = y, source = source }
     end
     placedDetails = details
-    C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(map, x / 100, y / 100))
+    -- The game can refuse a write its own check allowed; nothing changes then.
+    if not C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(map, x / 100, y / 100)) then
+        if store then store.WaypointPlaced = oldPlaced end
+        placedDetails = oldDetails
+        return false
+    end
     C_SuperTrack.SetSuperTrackedUserWaypoint(true)
+    return true
 end
 
 local function ForgetPlaced()
@@ -79,6 +86,11 @@ local function ClearNow()
     C_SuperTrack.ClearAllSuperTracked()
 end
 
+local function EndRoute()
+    route = nil
+    if watch then watch:UnregisterAllEvents() end
+end
+
 local function DropPending()
     pending = nil
     if held then held:UnregisterAllEvents() end
@@ -90,8 +102,9 @@ local function Flush()
     DropPending()
     if change == CLEAR then
         ClearNow()
-    else
-        SetNow(unpack(change, 1, PLACE_FIELDS))
+    elseif not SetNow(unpack(change, 1, PLACE_FIELDS)) then
+        KE:Print(TEXT_NO_WAYPOINTS)
+        EndRoute()
     end
 end
 
@@ -110,13 +123,7 @@ local function SetOrHold(title, map, x, y, note, icon, source, details)
         Hold({ title, map, x, y, note, icon, source, details })
         return true
     end
-    SetNow(title, map, x, y, note, icon, source, details)
-    return false
-end
-
-local function EndRoute()
-    route = nil
-    if watch then watch:UnregisterAllEvents() end
+    return false, SetNow(title, map, x, y, note, icon, source, details)
 end
 
 local function ReadPoint()
@@ -132,7 +139,12 @@ local function PlaceStop()
         EndRoute()
         return false
     end
-    local later = SetOrHold(stop[1], stop[2], stop[3], stop[4], stop[5], stop[6])
+    local later, set = SetOrHold(stop[1], stop[2], stop[3], stop[4], stop[5], stop[6])
+    if not later and not set then
+        KE:Print(TEXT_NO_WAYPOINTS)
+        EndRoute()
+        return false, "map"
+    end
     if later then KE:Print(stop[1] .. TEXT_LATER) end
     return true, later
 end
@@ -168,7 +180,7 @@ end
 
 local function Plain(...)
     for i = 1, select("#", ...) do
-        if issecretvalue(select(i, ...)) then return false end
+        if issecretvalue((select(i, ...))) then return false end
     end
     return true
 end
@@ -203,7 +215,8 @@ function W.Place(title, map, x, y, note, icon)
 
     EndRoute()
     RemoveOwnTomTom()
-    local later = SetOrHold(title, map, x, y, note, icon)
+    local later, set = SetOrHold(title, map, x, y, note, icon)
+    if not later and not set then return Refuse("map") end
     if later then KE:Print(title .. TEXT_LATER) end
     return true, later
 end
@@ -292,8 +305,8 @@ end
 function W.SetFollowed(source, title, map, x, y, details)
     if CheckArgs(title, map, x, y) or not CanSet(map) then return false end
     EndRoute()
-    SetOrHold(title, map, x, y, nil, nil, source, details)
-    return true
+    local later, set = SetOrHold(title, map, x, y, nil, nil, source, details)
+    return later or set
 end
 
 -- While a change is held for the open map, the waypoint that exists is an older one.

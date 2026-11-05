@@ -3680,6 +3680,14 @@ function L.loadWaypointRules(overrides)
     return helpers.loadModule("Modules/QoL/WaypointPin/WaypointRules.lua", {})
 end
 
+-- Modules/QoL/WaypointPin/Waypoint.lua over the real rules. The spec puts the
+-- game's tables on _G first and passes KE's store and print in seed. Returns KE.
+function L.loadWaypointHelper(seed)
+    installMock(nil, {})
+    local KE = helpers.loadModule("Modules/QoL/WaypointPin/WaypointRules.lua", seed)
+    return helpers.loadModule("Modules/QoL/WaypointPin/Waypoint.lua", KE)
+end
+
 -- Modules/Combat/ClassTools/CustomCooldownsRules.lua. Pure logic: nothing to
 -- stub. Returns KE.
 function L.loadCustomCooldownsRules(overrides)

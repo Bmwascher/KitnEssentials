@@ -115,7 +115,7 @@ end
 
 local function ReadCategory()
     local kind = C_SuperTrack.GetHighestPrioritySuperTrackingType()
-    if kind == nil or issecretvalue(kind) then return nil end
+    if issecretvalue(kind) or kind == nil then return nil end
     local kinds = Enum.SuperTrackingType
     if kind == kinds.Quest then return "quest" end
     if kind == kinds.UserWaypoint then return "user" end
@@ -501,8 +501,9 @@ local function ReadOffset()
     local x, y = offsetFrame:GetCenter()
     if issecretvalue(x) or issecretvalue(y) or not x then return nil end
     local centerX, centerY = WorldFrame:GetCenter()
-    if not centerX then return nil end
-    local scale = UIParent:GetEffectiveScale() or 1
+    if issecretvalue(centerX) or issecretvalue(centerY) or not centerX then return nil end
+    local scale = UIParent:GetEffectiveScale()
+    if issecretvalue(scale) or not scale then return nil end
     return x - centerX / scale, y - centerY / scale
 end
 
@@ -634,7 +635,7 @@ local function Tick()
 
     if not clamped and yards <= db.ArrivalDistance + NEAR_MARGIN then
         local x, y = pin:GetCenter()
-        if not issecretvalue(x) and x then holdX, holdY = x, y end
+        if not issecretvalue(x) and not issecretvalue(y) and x then holdX, holdY = x, y end
     end
 
     if barOn and dx then

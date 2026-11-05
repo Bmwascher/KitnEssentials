@@ -10,7 +10,7 @@ local KE = select(2, ...)
 local CreateColor, CreateFrame = CreateColor, CreateFrame
 local UIParent = UIParent
 local format = string.format
-local ipairs, max, min = ipairs, math.max, math.min
+local ipairs, max, min, type = ipairs, math.max, math.min, type
 local pi = math.pi
 
 local V = {}
@@ -60,6 +60,12 @@ local function Text(parent, justify)
     text:SetJustifyH(justify or "CENTER")
     text:SetWordWrap(false)
     return text
+end
+
+-- A size read from a region is secret when its anchoring is.
+local function Measured(value)
+    if issecretvalue(value) or type(value) ~= "number" then return 0 end
+    return value
 end
 
 ---------------------------------------------------------------------------------
@@ -263,7 +269,7 @@ local function FitBox(pin)
     box.linesClip:ClearAllPoints()
     box.linesClip:SetPoint("TOP", box.row, "BOTTOM", 0, -LINES_GAP)
     box.lines:SetWidth(inner)
-    local linesHeight = box.lines:IsShown() and min(box.lines:GetStringHeight() or 0, LINES_MAX_H) or 0
+    local linesHeight = box.lines:IsShown() and min(Measured(box.lines:GetStringHeight()), LINES_MAX_H) or 0
     box.linesClip:SetSize(inner, max(linesHeight, 1))
     if linesHeight > 0 then height = height + LINES_GAP + linesHeight end
     box:SetSize(st.width, height)
@@ -282,9 +288,9 @@ local function FitBox(pin)
 end
 
 local function UpdateRow(box)
-    local width = box.dist:GetStringWidth() or 0
+    local width = Measured(box.dist:GetStringWidth())
     local timeText = box.time:GetText()
-    if timeText and timeText ~= "" then width = width + TIME_GAP + (box.time:GetStringWidth() or 0) end
+    if timeText and timeText ~= "" then width = width + TIME_GAP + Measured(box.time:GetStringWidth()) end
     box.row:SetWidth(max(width, 1))
 end
 
@@ -647,7 +653,7 @@ function V.SetStrip(strip, text, bar, barShown, look)
     if not text then return end
     KE:ApplyFontToText(strip.text, look.face, LINES_SIZE, look.outline)
     strip.text:SetText(text)
-    strip:SetHeight(min((strip.text:GetStringHeight() or 0) + 8, LINES_MAX_H))
+    strip:SetHeight(min(Measured(strip.text:GetStringHeight()) + 8, LINES_MAX_H))
     strip:ClearAllPoints()
     if barShown then
         strip:SetPoint("TOP", bar, "BOTTOM", 0, -2)
@@ -668,7 +674,6 @@ function V.NewCue()
     cue.arrow:SetRotation(DOWN)
     cue.text = Text(cue)
     cue.text:SetPoint("TOP", cue.arrow, "BOTTOM", 0, -2)
-    cue.text:SetText("Behind you")
     cue.yards = Text(cue)
     cue.yards:SetPoint("TOP", cue.text, "BOTTOM", 0, -2)
     return cue
@@ -677,6 +682,7 @@ end
 function V.ApplyCueLook(cue, look)
     cue.arrow:SetVertexColor(look.r, look.g, look.b, 1)
     KE:ApplyFontToText(cue.text, look.face, CUE_TEXT, look.outline)
+    cue.text:SetText("Behind you")
     KE:ApplyFontToText(cue.yards, look.face, CUE_TEXT, look.outline)
     cue.yards:SetTextColor(look.r, look.g, look.b, 1)
 end
