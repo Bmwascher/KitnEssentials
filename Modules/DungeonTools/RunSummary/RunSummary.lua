@@ -138,8 +138,29 @@ function RS:SyncZone(how)
 end
 
 function RS:EnterPlace(store, map, name, kind, how)
-    self:BeginRun(store, map, name, kind)
-    if how == "zone" and self.PrintEnter then self:PrintEnter(store, store.open) end
+    if how ~= "zone" then
+        self:BeginRun(store, map, name, kind)
+        return
+    end
+    local now = time()
+    local place = Rules.PlaceIndex(map, name)
+    local live = store.live[place]
+    -- This may be the same copy. It counts as new until a copy id proves otherwise, so
+    -- nothing merges on a guess, and its enter line waits for that answer.
+    store.reentry = nil
+    if live and live.copy and Rules.CanResume(live.left, now, Rules.HOUR) then
+        store.reentry = { place = place, copy = live.copy, run = live.run, counted = now }
+    end
+    local back = store.reentry
+    store.live[place] = {}
+    self:AddHourEntry(store, map, name, now)
+    local open = self:BeginRun(store, map, name, kind)
+    if not (back and back.run) then
+        self:PrintEnter(store, open)
+    elseif open.clockAt then
+        -- Entering in combat started the clock, so no first pull will come to tell it.
+        self:TellHeldEntry(store, open)
+    end
 end
 
 function RS:BeginRun(store, map, name, kind)
@@ -188,6 +209,7 @@ function RS:CloseRun(announce, at)
     open.levelEnd = open.levelEnd or Safe(UnitLevel("player"))
     store.open = nil
     self.fight, self.deathFlags = nil, nil
+    self:RememberCopy(store, open)
     self:SetRunEvents(false)
     if Rules.IsWorthKeeping(open) then self:SaveRun(store, open, announce) end
     self:SyncOptionalEvents()
@@ -242,6 +264,13 @@ function RS:SyncOptionalEvents()
     SetEvent(self, "PLAYER_REGEN_DISABLED", "OnCombatStarted", open and not open.clockAt)
     SetEvent(self, "UNIT_DIED", "OnUnitDied", open and IsInGroup())
     SetEvent(self, "CHAT_MSG_COMBAT_FACTION_CHANGE", "OnFactionChange", open and self.db.LeaveRep)
+    local wantCopy = open and not open.copy
+    SetEvent(self, "PLAYER_TARGET_CHANGED", "OnCopyTarget", wantCopy)
+    SetEvent(self, "UPDATE_MOUSEOVER_UNIT", "OnCopyMouseover", wantCopy)
+    SetEvent(self, "NAME_PLATE_UNIT_ADDED", "OnCopyUnit", wantCopy)
+    SetEvent(self, "UNIT_SPELLCAST_SENT", "OnCopyCastSent", wantCopy)
+    SetEvent(self, "UNIT_SPELLCAST_START", "OnCopyCastStart", wantCopy)
+    SetEvent(self, "UNIT_SPELLCAST_CHANNEL_START", "OnCopyCastStart", wantCopy)
 end
 
 ---------------------------------------------------------------------------------
@@ -289,8 +318,9 @@ function RS:OnAliveChanged()
 end
 
 function RS:OnCombatStarted()
-    local open = self:OpenRun()
+    local open, store = self:OpenRun()
     if not open or open.clockAt or open.seen then return end
+    self:TellHeldEntry(store, open)
     open.clockAt = time()
     self:SyncOptionalEvents()
     self:Changed("clock")
@@ -766,4 +796,126 @@ function RS:OnLinkClick(link, _, button)
     elseif action == "details" and self.OpenWindow then
         self:OpenWindow("Runs", id)
     end
+end
+
+---------------------------------------------------------------------------------
+-- Hour count and copy identity
+---------------------------------------------------------------------------------
+
+function RS:AddHourEntry(store, map, name, now)
+    local account = self:Account(true)
+    if not account then return end
+    Rules.PruneHour(account.hour, now)
+    account.hour[#account.hour + 1] = { at = now, map = map, name = name, who = self:FullName("player") }
+    local count, frees = Rules.HourCount(account.hour, now)
+    local warn, noted = Rules.HourWarning(count - 1, count, store.hourNoted)
+    store.hourNoted = noted
+    if warn and self.db.HourWarning then
+        KE:Print(count .. " of " .. Rules.HOUR_CAP .. " new instances this hour. The next one frees in " .. Rules.FormatTime(frees) .. ".")
+    end
+end
+
+-- The visit stays its own run, so its line still prints.
+function RS:TellHeldEntry(store, open)
+    local back = store.reentry
+    if back and back.run and not back.told then
+        back.told = true
+        self:PrintEnter(store, open)
+    end
+end
+
+function RS:RememberCopy(store, open)
+    local now = time()
+    for place, record in pairs(store.live) do
+        if not Rules.CanResume(record.left, now, Rules.HOUR) then store.live[place] = nil end
+    end
+    local place = Rules.PlaceIndex(open.map, open.name)
+    local live = store.live[place] or {}
+    store.live[place] = live
+    live.left = open.left
+    live.copy = open.copy or live.copy
+    live.run = Rules.IsWorthKeeping(open) and open.id or nil
+    -- A visit whose copy never read stays counted as new.
+    store.reentry = nil
+end
+
+-- Takes a saved run back out of the list and restores the best it may have set.
+function RS:Unsave(store, run)
+    for i, saved in ipairs(store.runs) do
+        if saved == run then
+            table.remove(store.runs, i)
+            break
+        end
+    end
+    local record = self:Dungeon(store, run)
+    record.runs = math.max(0, record.runs - 1)
+    if run.setBest then record.best = run.priorBest end
+    run.setBest, run.priorBest, run.outcome = nil, nil, nil
+end
+
+-- The kills are already in store.kills, so they only change which run they point at.
+function RS:MergeBack(store, open, runId)
+    local run = runId and Rules.FindRun(store.runs, runId)
+    if not run then return nil end
+    self:Unsave(store, run)
+    Rules.MergeRun(run, open, store.kills, self:ParSplits(store, run))
+    Rules.RemapKillRuns(store.kills, open.id, run.id)
+    if self.OnRunMerged then self:OnRunMerged(open.id, run.id) end
+    store.open = run
+    self:Changed("open")
+    return run
+end
+
+function RS:ReadCopy(guid)
+    local open, store = self:OpenRun()
+    if not open or open.copy or open.seen or KE:IsSecretValue(guid) then return end
+    local copy = Rules.CopyFromGUID(guid)
+    if not copy then return end
+    local place = Rules.PlaceIndex(open.map, open.name)
+    local live = store.live[place]
+    if not live then
+        live = {}
+        store.live[place] = live
+    end
+    live.copy = copy
+    local back = store.reentry
+    if back and back.place == place then
+        if back.copy == copy then
+            local account = self:Account()
+            if account then Rules.TakeBackHour(account.hour, back.counted, open.map) end
+            local merged = self:MergeBack(store, open, back.run)
+            if merged then
+                if self.db.EnterLine then KE:Print("Back in " .. merged.name .. ".") end
+                open = merged
+            else
+                self:TellHeldEntry(store, open)
+            end
+        else
+            -- It was reset, and the count stands.
+            self:TellHeldEntry(store, open)
+        end
+    end
+    store.reentry = nil
+    open.copy = copy
+    self:SyncOptionalEvents()
+end
+
+function RS:OnCopyTarget()
+    self:ReadCopy(UnitGUID("target"))
+end
+
+function RS:OnCopyMouseover()
+    self:ReadCopy(UnitGUID("mouseover"))
+end
+
+function RS:OnCopyUnit(_, unit)
+    if type(Safe(unit)) == "string" then self:ReadCopy(UnitGUID(unit)) end
+end
+
+function RS:OnCopyCastSent(_, _, _, castGUID)
+    self:ReadCopy(castGUID)
+end
+
+function RS:OnCopyCastStart(_, _, castGUID)
+    self:ReadCopy(castGUID)
 end
