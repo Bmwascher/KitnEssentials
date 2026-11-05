@@ -252,6 +252,7 @@ function RS:OnEnable()
     if not self.db.Enabled then return end
     self:RegisterEvent("PLAYER_ENTERING_WORLD", "OnEnteringWorld")
     self:RegisterEvent("PLAYER_LOGOUT", "OnLogout")
+    EventRegistry:RegisterCallback("SetItemRef", self.OnLinkClick, self)
     local store = self:Store(true)
     -- At login the zone answer is not settled until PLAYER_ENTERING_WORLD, and
     -- a wrong "out" here would close a run that should resume.
@@ -262,6 +263,7 @@ end
 function RS:OnDisable()
     self:CloseRun(false)
     self:UnregisterAllEvents()
+    EventRegistry:UnregisterCallback("SetItemRef", self)
     self.runEventsOn = false
     self.roster = nil
     if self.scanTimer then
@@ -541,6 +543,8 @@ function RS:OnEncounterEnd(_, encounterID, encounterName, _, _, success)
     end
     local elapsed = Rules.ClearTime(open, now)
     local took = fight and fight.enc == encounterID and math.floor(GetTime() - fight.at + 0.5) or nil
+    local count, oldBest = Rules.KillTotals(store.kills, open.map, encounterName)
+    local result = Rules.KillResult(count, oldBest, took)
     local pace = Rules.PaceAt(self:ParSplits(store, open), encounterID, encounterName, elapsed)
     local record = store.kills[encounterID]
     if not record then
@@ -559,6 +563,8 @@ function RS:OnEncounterEnd(_, encounterID, encounterName, _, _, success)
     if pace then open.pace = pace end
     open.killTimes = open.killTimes or {}
     open.killTimes[encounterID] = now
+    self:PrintKill(encounterName, took, elapsed, pace, result, oldBest, open.par)
+    if self.OnKillShared then self:OnKillShared(store, open, encounterID, encounterName, elapsed) end
     self:Changed("kill")
 end
 
@@ -600,4 +606,164 @@ function RS:OnDropUpdate(_, encounterID)
         end
     end
     open.drops[encounterID] = #parts > 0 and table.concat(parts, "\n") or nil
+end
+
+---------------------------------------------------------------------------------
+-- Chat lines
+---------------------------------------------------------------------------------
+
+local LINK_PREFIX = "addon:KitnEssentials:runsummary:"
+local GOLD_KINDS = { faster = true, more = true, first = true }
+
+function RS:PrintEnter(store, open)
+    if not self.db.EnterLine then return end
+    local place = Rules.PlaceIndex(open.map, open.name)
+    local record = store.dungeons[place]
+    if not record or record.runs == 0 then
+        KE:Print(open.name .. ", your first time here.")
+        return
+    end
+    local parts = {}
+    if record.best and record.best.clear then
+        parts[#parts + 1] = "Best " .. Rules.FormatTime(record.best.clear)
+    end
+    for _, run in ipairs(store.runs) do
+        if Rules.PlaceIndex(run.map, run.name) == place then
+            local length = run.clear or run.inside
+            if length then parts[#parts + 1] = "last run " .. Rules.FormatTime(length) end
+            if (run.xp or 0) > 0 then parts[#parts + 1] = Rules.Commas(run.xp) .. " XP" end
+            if (run.coins or 0) > 0 then parts[#parts + 1] = Rules.PlainCoins(run.coins) end
+            break
+        end
+    end
+    local text = open.name .. ", run " .. (record.runs + 1) .. "."
+    if #parts > 0 then text = text .. " " .. table.concat(parts, ", ") .. "." end
+    KE:Print(text)
+end
+
+local function PaceWords(pace)
+    if pace < 0 then return Rules.FormatTime(-pace) .. " ahead of" end
+    if pace > 0 then return Rules.FormatTime(pace) .. " behind" end
+    return "level with"
+end
+
+local function ParName(par)
+    if par and par.source ~= "best" and par.who then return par.who .. "'s best run" end
+    return "your best run"
+end
+
+function RS:PrintKill(name, took, elapsed, pace, result, oldBest, par)
+    local db = self.db
+    local length = took and (Rules.FormatTime(took) .. ", ") or ""
+    if result == "first" and db.FirstKillLine then
+        KE:Print("First kill: " .. name .. ", " .. length .. "at " .. Rules.FormatTime(elapsed) .. ".")
+    elseif result == "record" and db.RecordLine then
+        local text = "New record on " .. name .. ": " .. Rules.FormatTime(took) .. ", was " .. Rules.FormatTime(oldBest) .. "."
+        if pace then text = text .. " " .. PaceWords(pace) .. " " .. ParName(par) end
+        KE:Print(text)
+    elseif db.EveryKillLine then
+        local text = name .. ", " .. length .. "at " .. Rules.FormatTime(elapsed)
+        if pace then text = text .. ", " .. PaceWords(pace) .. " " .. ParName(par) end
+        KE:Print(text .. ".")
+    end
+end
+
+function RS:CoinText(copper)
+    if C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString then
+        return C_CurrencyInfo.GetCoinTextureString(copper or 0)
+    end
+    return Rules.PlainCoins(copper)
+end
+
+function RS:RunFactsOpts(store, run, posted)
+    local journal = self.JournalFor and self:JournalFor(store, run.map)
+    return {
+        posted = posted,
+        ownName = self:FullName("player"),
+        total = journal and #journal > 0 and #journal or nil,
+        coinText = not posted and self:CoinText(run.coins) or nil,
+    }
+end
+
+local function Link(action, id, label)
+    return KE:ColorTextByTheme("|H" .. LINK_PREFIX .. action .. ":" .. id .. "|h[" .. label .. "]|h")
+end
+
+function RS:PrintLeave(store, run)
+    local db = self.db
+    if not db.LeaveLine or (run.kind == "raid" and not db.LeaveRaids) then return end
+    local outcome = run.outcome or { kind = "left" }
+    local headline = Rules.Headline(outcome, run.name, run, db, false)
+    KE:Print(GOLD_KINDS[outcome.kind] and KE:Gold(headline) or headline)
+    local facts = Rules.Facts(run, db, self:RunFactsOpts(store, run, false))
+    local text = #facts > 0 and (table.concat(facts, ", ") .. ". ") or ""
+    if IsInGroup() then text = text .. Link("party", run.id, "Party") .. " " end
+    if IsInGuild() then text = text .. Link("guild", run.id, "Guild") .. " " end
+    KE:Print(text .. Link("details", run.id, "Details"))
+    if db.AutoPost then
+        local channel = Rules.AutoPostChannel(run.kind, IsInRaid(), IsInGroup(LE_PARTY_CATEGORY_INSTANCE), IsInGroup())
+        if channel then self:SendLines(self:PostLinesFor(store, run), channel) end
+    end
+end
+
+---------------------------------------------------------------------------------
+-- Posting
+---------------------------------------------------------------------------------
+
+function RS:PostLinesFor(store, run)
+    local headline = Rules.Headline(run.outcome or { kind = "left" }, run.name, run, self.db, true)
+    local facts = Rules.Facts(run, self.db, self:RunFactsOpts(store, run, true))
+    return Rules.PostLines(headline, facts, Rules.CHAT_LIMIT)
+end
+
+-- The send returns nothing, so only a lock read first or a raised error can be seen.
+function RS:SendLines(lines, channel)
+    for _, line in ipairs(lines) do
+        if KE:IsChatMessagingLocked() then
+            KE:Print("Chat is locked right now, so the run was not posted.")
+            return false
+        end
+        if not pcall(C_ChatInfo.SendChatMessage, line, channel) then
+            KE:Print("The game refused the post, so the rest was not sent.")
+            return false
+        end
+    end
+    return true
+end
+
+function RS:PostRun(runId, target)
+    local store = self:Store()
+    local run = store and Rules.FindRun(store.runs, runId)
+    if not run then
+        KE:Print("That run is no longer kept.")
+        return
+    end
+    local channel
+    if target == "guild" then
+        channel = IsInGuild() and "GUILD" or nil
+        if not channel then
+            KE:Print("You are not in a guild.")
+            return
+        end
+    else
+        channel = Rules.PostChannel(IsInRaid(), IsInGroup(LE_PARTY_CATEGORY_INSTANCE), IsInGroup())
+        if not channel then
+            KE:Print("You are not in a group.")
+            return
+        end
+    end
+    self:SendLines(self:PostLinesFor(store, run), channel)
+end
+
+function RS:OnLinkClick(link, _, button)
+    if KE:IsSecretValue(link) or type(link) ~= "string" or button ~= "LeftButton" then return end
+    if link:sub(1, #LINK_PREFIX) ~= LINK_PREFIX then return end
+    local action, id = link:sub(#LINK_PREFIX + 1):match("^(%a+):(%d+)$")
+    id = tonumber(id)
+    if not id then return end
+    if action == "party" or action == "guild" then
+        self:PostRun(id, action)
+    elseif action == "details" and self.OpenWindow then
+        self:OpenWindow("Runs", id)
+    end
 end
