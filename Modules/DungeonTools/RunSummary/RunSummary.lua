@@ -282,6 +282,8 @@ function RS:OnEnable()
     self:RegisterEvent("PLAYER_ENTERING_WORLD", "OnEnteringWorld")
     self:RegisterEvent("PLAYER_LOGOUT", "OnLogout")
     EventRegistry:RegisterCallback("SetItemRef", self.OnLinkClick, self)
+    -- The frame exists with its switch on, so /kes edit can move it between runs.
+    if self.db.TimerEnabled then self:BuildTimer() end
     local store = self:Store(true)
     -- At login the zone answer is not settled until PLAYER_ENTERING_WORLD, and
     -- a wrong "out" here would close a run that should resume.
@@ -300,6 +302,9 @@ function RS:OnDisable()
         self.scanTimer = nil
     end
     if self.StopShare then self:StopShare() end
+    self:HidePreview()
+    self:StopTicker()
+    if self.timerFrame then self.timerFrame:Hide() end
 end
 
 function RS:OnEnteringWorld(_, isLogin, isReload)

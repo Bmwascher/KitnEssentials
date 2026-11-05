@@ -1153,7 +1153,7 @@ local PREVIEW_MODULES = {
     "TimeSpiral", "TotemTracker", "DisintegrateTicks", "StasisTracker", "Recuperate", "KickTracker",
     "NoMovementAlert", "GreatVaultAlert", "SecondaryStats", "PotionReady", "AuraExternals", "AuraMovement", "AuraDebuffs", "PartyBuffs",
     "EnemyCounter", "DungeonCasts", "HealerMana", "CCTracker", "PartyStops",
-    "ReadyCheckConsumables", "DeathNotifications",
+    "ReadyCheckConsumables", "DeathNotifications", "RunSummary",
     "Cursor",
     "DamageMeter",
     "MythicPlusTimer", "KeystoneHelper", "TargetedSpells", "LFGReminder",
@@ -1209,7 +1209,7 @@ local SECTION_PREVIEW_MODULES = {
     },
     dungeons_section = {
         "EnemyCounter", "KickTracker", "DungeonCasts", "DeathNotifications",
-        "KeystoneHelper", "TargetedSpells", "LFGReminder", "CCTracker", "PartyStops",
+        "KeystoneHelper", "TargetedSpells", "LFGReminder", "CCTracker", "PartyStops", "RunSummary",
     },
 }
 
