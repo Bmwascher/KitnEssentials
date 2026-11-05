@@ -144,3 +144,109 @@ describe("Threat row rules", function()
         assert.equals("AGGRO", DM.ThreatHolderLabel(nil))
     end)
 end)
+
+describe("Threat warnings", function()
+    local DM
+    before_each(function()
+        DM = L.loadDMThreat()
+    end)
+
+    -- Each step: changed, trusted, pct, holder, seat, then the expected fire80, fireLost.
+    local function run(name, steps)
+        local state = {}
+        for i, s in ipairs(steps) do
+            local fire80, fireLost = DM.ThreatWarnStep(state, s[1], s[2], s[3], s[4], s[5])
+            assert.equals(s[6], fire80, name .. " step " .. i .. ": 80%")
+            assert.equals(s[7], fireLost, name .. " step " .. i .. ": lost")
+        end
+    end
+
+    it("fires the 80% warning once, and rearms below 80 and on a new mob", function()
+        run("reaches, stays, falls, returns", {
+            { true, false, 50, false, false, false, false },
+            { false, true, 80, false, false, true, false },
+            { false, true, 90, false, false, false, false },
+            { false, true, 79, false, false, false, false },
+            { false, true, 85, false, false, true, false },
+        })
+        run("a new mob rearms above 80", {
+            { true, false, 85, false, false, true, false },
+            { true, false, 85, false, false, true, false },
+        })
+        run("a row that stops reading rearms", {
+            { true, false, 85, false, false, true, false },
+            { false, true, nil, false, false, false, false },
+            { false, true, 85, false, false, true, false },
+        })
+        run("a tank seat skips it", {
+            { true, false, 95, false, true, false, false },
+        })
+        run("holding aggro holds it back, and does not rearm it", {
+            { true, false, 85, false, false, true, false },
+            { false, true, 100, true, false, false, false },
+            { false, true, 100, false, false, false, false },
+        })
+        run("falling below 80 while holding does not rearm", {
+            { true, false, 85, false, false, true, false },
+            { false, true, 70, true, false, false, false },
+            { false, true, 85, false, false, false, false },
+        })
+        run("reaching 80 while holding fires when the hold ends", {
+            { true, false, 100, true, false, false, false },
+            { false, true, 100, false, false, true, false },
+        })
+    end)
+
+    it("fires the lost-aggro sound once, only for a tank seat, on the same trusted mob", function()
+        run("held, then not", {
+            { true, false, 100, true, true, false, false },
+            { false, true, 90, false, true, false, true },
+            { false, true, 90, false, true, false, false },
+        })
+        run("holding again rearms", {
+            { true, false, 100, true, true, false, false },
+            { false, true, 90, false, true, false, true },
+            { false, true, 100, true, true, false, false },
+            { false, true, 90, false, true, false, true },
+        })
+        run("not a tank seat", {
+            { true, false, 100, true, false, false, false },
+            { false, true, 60, false, false, false, false },
+        })
+        run("the row vanishes", {
+            { true, false, 100, true, true, false, false },
+            { false, true, nil, false, true, false, false },
+            { false, true, 60, false, true, false, false },
+        })
+        run("a new mob", {
+            { true, false, 100, true, true, false, false },
+            { true, false, 60, false, true, false, false },
+        })
+        run("an untrusted token", {
+            { true, false, 100, true, true, false, false },
+            { false, false, 60, false, true, false, false },
+            { false, true, 60, false, true, false, false },
+        })
+    end)
+
+    it("judges a mob by plain GUID, else by target generation and token", function()
+        local cases = {
+            { name = "first read", prev = {}, guid = "A", gen = 1, token = "target", changed = true, trusted = false },
+            { name = "same plain GUID, derived token", prev = { guid = "A", gen = 1, token = "targettarget" }, guid = "A", gen = 2, token = "targettarget", changed = false, trusted = true },
+            { name = "new plain GUID", prev = { guid = "A", gen = 1, token = "target" }, guid = "B", gen = 1, token = "target", changed = true, trusted = false },
+            { name = "secret, same target", prev = { gen = 1, token = "target" }, gen = 1, token = "target", changed = false, trusted = true },
+            { name = "secret, same boss slot", prev = { gen = 1, token = "boss2" }, gen = 1, token = "boss2", changed = false, trusted = false },
+            { name = "plain, same boss", prev = { guid = "A", gen = 1, token = "boss2" }, guid = "A", gen = 1, token = "boss2", changed = false, trusted = true },
+            { name = "secret, target changed", prev = { gen = 1, token = "target" }, gen = 2, token = "target", changed = true, trusted = false },
+            { name = "secret, token changed", prev = { gen = 1, token = "target" }, gen = 1, token = "boss1", changed = true, trusted = false },
+            { name = "secret, derived token", prev = { gen = 1, token = "targettarget" }, gen = 1, token = "targettarget", changed = false, trusted = false },
+            { name = "plain after secret", prev = { gen = 1, token = "target" }, guid = "A", gen = 1, token = "target", changed = false, trusted = true },
+        }
+        for _, c in ipairs(cases) do
+            local changed, trusted = DM.ThreatMobChange(c.prev, c.guid, c.gen, c.token)
+            assert.equals(c.changed, changed, c.name .. ": changed")
+            assert.equals(c.trusted, trusted, c.name .. ": trusted")
+            assert.equals(c.token, c.prev.token, c.name .. ": remembers the token")
+        end
+    end)
+end)

@@ -81,3 +81,45 @@ end
 function DM.ThreatSort(list, layout)
     table_sort(list, layout == PULL_ROW and ByRaw or ByHolderThenPercent)
 end
+
+-- guid is plain or nil; the caller tests secrecy. Returns whether the mob
+-- changed and whether "the same mob" can be trusted, and remembers this read.
+-- With a secret GUID only `target` is trusted: the generation sees its every
+-- change, while a boss slot or a derived token can point at another mob unseen.
+function DM.ThreatMobChange(prev, guid, gen, token)
+    local bothPlain = guid ~= nil and prev.guid ~= nil
+    local changed
+    if bothPlain then
+        changed = guid ~= prev.guid
+    else
+        changed = gen ~= prev.gen or token ~= prev.token
+    end
+    local trusted = not changed and (bothPlain or token == "target")
+    prev.guid, prev.gen, prev.token = guid, gen, token
+    return changed, trusted
+end
+
+-- pct is nil when the player's own row did not read. Every doubt fails toward
+-- a missed sound rather than a false one. Returns fire80, fireLost.
+function DM.ThreatWarnStep(state, changed, trusted, pct, isHolder, tankSeat)
+    if changed then state.armed, state.held = true, false end
+    if state.armed == nil then state.armed = true end
+    if pct == nil then
+        state.armed, state.held = true, false
+        return false, false
+    end
+    local fire80, fireLost = false, false
+    if pct < AMBER_AT then
+        if not isHolder then state.armed = true end
+    elseif state.armed and not isHolder and not tankSeat then
+        state.armed = false
+        fire80 = true
+    end
+    if isHolder then
+        state.held = true
+    elseif state.held then
+        state.held = false
+        fireLost = tankSeat == true and trusted == true
+    end
+    return fire80, fireLost
+end
