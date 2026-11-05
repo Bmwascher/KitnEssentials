@@ -123,3 +123,14 @@ function DM.ThreatWarnStep(state, changed, trusted, pct, isHolder, tankSeat)
     end
     return fire80, fireLost
 end
+
+local BOSS_UNITS = { "boss1", "boss2", "boss3", "boss4", "boss5" }
+
+function DM.ThreatPickMob(attackable, friendly)
+    if attackable("target") then return "target" end
+    if friendly("target") and attackable("targettarget") then return "targettarget" end
+    for i = 1, #BOSS_UNITS do
+        if attackable(BOSS_UNITS[i]) then return BOSS_UNITS[i] end
+    end
+    return nil
+end

@@ -250,3 +250,24 @@ describe("Threat warnings", function()
         end
     end)
 end)
+
+describe("Threat mob order", function()
+    it("takes target, a friendly target's target, then the first boss", function()
+        local DM = L.loadDMThreat()
+        local cases = {
+            { name = "attackable target", on = { target = true, boss1 = true }, want = "target" },
+            { name = "a dead or unattackable target falls through", on = { boss2 = true }, want = "boss2" },
+            { name = "friendly target's target", friendly = true, on = { targettarget = true, boss1 = true }, want = "targettarget" },
+            { name = "a hostile target's target is not used", on = { targettarget = true }, want = nil },
+            { name = "a friendly target with an unattackable target falls through", friendly = true, on = { boss1 = true }, want = "boss1" },
+            { name = "first attackable boss", on = { boss3 = true, boss5 = true }, want = "boss3" },
+            { name = "nothing attackable", on = {}, want = nil },
+        }
+        for _, c in ipairs(cases) do
+            local mob = DM.ThreatPickMob(
+                function(unit) return c.on[unit] == true end,
+                function() return c.friendly == true end)
+            assert.equals(c.want, mob, c.name)
+        end
+    end)
+end)
