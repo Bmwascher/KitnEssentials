@@ -41,6 +41,7 @@
     <Script file="DungeonTools\DungeonAlerts\GUI-DeathNotifications.lua" />
     <Script file="DungeonTools\DungeonAlerts\GUI-DungeonAlerts.lua" />
     <Script file="DungeonTools\KicksCasts\GUI-KicksCasts.lua" />
+    <Script file="DungeonTools\GUI-RunSummary.lua" />
     <Script file="QoL\Automation\GUI-Automation.lua" />
     <Script file="Core\CVars\GUI-CVars.lua" />
     <Script file="Core\CVars\GUI-UIScaling.lua" />
