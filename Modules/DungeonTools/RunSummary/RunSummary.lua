@@ -1,0 +1,447 @@
+-- ╔══════════════════════════════════════════════════════════╗
+-- ║  Modules/DungeonTools/RunSummary/RunSummary.lua          ║
+-- ║  Module: Run Summary                                     ║
+-- ║  Purpose: Records each dungeon or raid visit and boss    ║
+-- ║           kill on this character. Forever only.          ║
+-- ╚══════════════════════════════════════════════════════════╝
+
+---@class KE
+local KE = select(2, ...)
+if not KitnEssentials then return end
+
+---@class RunSummary: AceModule, AceEvent-3.0
+local RS = KitnEssentials:NewModule("RunSummary", "AceEvent-3.0")
+local Rules = KE.RunRules
+
+-- Registered only while a run is open.
+local RUN_EVENTS = {
+    PLAYER_DEAD = "OnPlayerDead",
+    PLAYER_ALIVE = "OnAliveChanged",
+    PLAYER_UNGHOST = "OnAliveChanged",
+    PLAYER_XP_UPDATE = "OnXPUpdate",
+    PLAYER_LEVEL_UP = "OnLevelUp",
+    CHAT_MSG_MONEY = "OnMoney",
+    CHAT_MSG_LOOT = "OnLoot",
+    GROUP_ROSTER_UPDATE = "OnRosterChanged",
+}
+
+local function Safe(value)
+    if KE:IsSecretValue(value) then return nil end
+    return value
+end
+
+---------------------------------------------------------------------------------
+-- Settings and store
+---------------------------------------------------------------------------------
+
+function RS:UpdateDB()
+    self.db = KE.db.profile.Dungeons.RunSummary
+end
+
+function RS:OnInitialize()
+    self:UpdateDB()
+    self:SetEnabledState(false)
+end
+
+function RS:Store(create)
+    local charStore = KE:GetCharStore(create)
+    if not charStore then return nil end
+    local store = charStore.RunSummary
+    if not store and create then
+        store = { runs = {}, kills = {}, dungeons = {}, live = {} }
+        charStore.RunSummary = store
+    end
+    return store
+end
+
+function RS:Account(create)
+    local global = KE.db and KE.db.global
+    if not global then return nil end
+    local account = global.RunSummary
+    if not account and create then
+        account = { hour = {}, board = {}, names = {} }
+        global.RunSummary = account
+    end
+    return account
+end
+
+function RS:OpenRun()
+    local store = self:Store()
+    return store and store.open, store
+end
+
+function RS:Dungeon(store, open)
+    local place = Rules.PlaceIndex(open.map, open.name)
+    local record = store.dungeons[place]
+    if not record then
+        record = { name = open.name, runs = 0 }
+        store.dungeons[place] = record
+    end
+    return record
+end
+
+---------------------------------------------------------------------------------
+-- Where the player is
+---------------------------------------------------------------------------------
+
+-- Returns "in", "out" or "secret", then an instance's map, name and kind.
+-- Difficulty is never read: a place is its map id, or its name with no map id.
+function RS:CurrentInstance()
+    local inside, kind = IsInInstance()
+    if KE:IsSecretValue(inside) or KE:IsSecretValue(kind) then return "secret" end
+    if not inside or (kind ~= "party" and kind ~= "raid") then return "out" end
+    local name, _, _, _, _, _, _, map = GetInstanceInfo()
+    if KE:IsSecretValue(name) or KE:IsSecretValue(map) then return "secret" end
+    if type(name) ~= "string" or name == "" then return "secret" end
+    return "in", type(map) == "number" and map or 0, name, kind
+end
+
+-- nil when the answer reads secret, which keeps the run open.
+function RS:IsGhost()
+    local ghost = UnitIsDeadOrGhost("player")
+    if KE:IsSecretValue(ghost) then return nil end
+    return ghost and true or false
+end
+
+---------------------------------------------------------------------------------
+-- Run state
+---------------------------------------------------------------------------------
+
+-- how: "zone" is a real zone change, "login" a login, "load" a reload or turn-on,
+-- "alive" coming back to life. Only "zone" prints an enter line or counts an entry.
+function RS:SyncZone(how)
+    local store = self:Store(true)
+    if not store then return end
+    local open = store.open
+    local state, map, name, kind = self:CurrentInstance()
+    local same = open ~= nil and state == "in" and Rules.SamePlace(open.map, open.name, map, name)
+    local action = Rules.ZoneDecision(open ~= nil, state, same, self:IsGhost(), how == "login")
+    local now = time()
+    -- After a login or reload the run ended when the session did, and prints no line.
+    local quiet = how == "login" or how == "load"
+    if action == "begin" then
+        self:EnterPlace(store, map, name, kind, how)
+    elseif action == "replace" then
+        self:CloseRun(not quiet, quiet and open.seen or nil)
+        self:EnterPlace(store, map, name, kind, how)
+    elseif action == "resume" then
+        Rules.CloseGap(open, now)
+        self:Attach(open)
+    elseif action == "hold" then
+        -- A reload's gap ends here, and the corpse run's starts.
+        if not open.seenGhost then Rules.CloseGap(open, now) end
+        Rules.OpenGap(open, now, true)
+        self:Attach(open)
+    elseif action == "close" then
+        self:CloseRun(not quiet, quiet and open.seen or nil)
+    end
+end
+
+function RS:EnterPlace(store, map, name, kind, how)
+    self:BeginRun(store, map, name, kind)
+    if how == "zone" and self.PrintEnter then self:PrintEnter(store, store.open) end
+end
+
+function RS:BeginRun(store, map, name, kind)
+    local _, class = UnitClass("player")
+    local now = time()
+    store.lastRunId = Rules.NextRunId(store.lastRunId, now)
+    local open = {
+        id = store.lastRunId,
+        entered = now,
+        map = map,
+        name = name,
+        kind = kind,
+        class = Safe(class),
+        level = Safe(UnitLevel("player")),
+        bosses = 0,
+        wipes = 0,
+        deaths = {},
+        rep = {},
+        team = {},
+        drops = {},
+    }
+    store.open = open
+    Rules.AddXP(open, Safe(UnitXP("player")), Safe(UnitXPMax("player")), true)
+    self:Attach(open)
+    return open
+end
+
+-- Everything an open run needs from this session, whether it is new or resumed.
+function RS:Attach(open)
+    self:SetRunEvents(true)
+    self:RefreshRoster(open)
+    self:ScanDeaths(true)
+    if not open.clockAt and not open.seen and InCombatLockdown() then open.clockAt = time() end
+    self:SyncOptionalEvents()
+    self:Changed("open")
+end
+
+function RS:CloseRun(announce, at)
+    local open, store = self:OpenRun()
+    if not open then return end
+    local now = at or time()
+    open.inside = Rules.InsideTime(open, now)
+    open.left = now
+    Rules.CloseGap(open, now)
+    open.levelEnd = open.levelEnd or Safe(UnitLevel("player"))
+    store.open = nil
+    self.fight, self.deathFlags = nil, nil
+    self:SetRunEvents(false)
+    if Rules.IsWorthKeeping(open) then self:SaveRun(store, open, announce) end
+    self:SyncOptionalEvents()
+    self:Changed("close")
+end
+
+function RS:SaveRun(store, open, announce)
+    local record = self:Dungeon(store, open)
+    record.runs = record.runs + 1
+    open.number = record.runs
+    table.insert(store.runs, 1, open)
+    Rules.TrimRuns(store.runs, Rules.MAX_RUNS)
+    if announce and self.PrintLeave then self:PrintLeave(store, open) end
+end
+
+-- Redraws whatever is showing. Neither exists until it is wanted.
+function RS:Changed(kind)
+    if self.UpdateTimer then self:UpdateTimer(kind) end
+    if self.RefreshWindow then self:RefreshWindow(kind) end
+end
+
+---------------------------------------------------------------------------------
+-- Events by state
+---------------------------------------------------------------------------------
+
+function RS:SetRunEvents(active)
+    active = active and true or false
+    if active == (self.runEventsOn or false) then return end
+    self.runEventsOn = active
+    for event, method in pairs(RUN_EVENTS) do
+        if active then
+            self:RegisterEvent(event, method)
+        else
+            self:UnregisterEvent(event)
+        end
+    end
+end
+
+local function SetEvent(self, event, method, wanted)
+    if wanted then
+        self:RegisterEvent(event, method)
+    else
+        self:UnregisterEvent(event)
+    end
+end
+
+function RS:SyncOptionalEvents()
+    local open = self:OpenRun()
+    local sharing = self.ShareActive and self:ShareActive()
+    SetEvent(self, "PLAYER_REGEN_ENABLED", "OnCombatEnded", open or sharing)
+    SetEvent(self, "PLAYER_REGEN_DISABLED", "OnCombatStarted", open and not open.clockAt)
+    SetEvent(self, "UNIT_DIED", "OnUnitDied", open and IsInGroup())
+    SetEvent(self, "CHAT_MSG_COMBAT_FACTION_CHANGE", "OnFactionChange", open and self.db.LeaveRep)
+end
+
+---------------------------------------------------------------------------------
+-- Lifecycle
+---------------------------------------------------------------------------------
+
+function RS:OnEnable()
+    if not self.db.Enabled then return end
+    self:RegisterEvent("PLAYER_ENTERING_WORLD", "OnEnteringWorld")
+    self:RegisterEvent("PLAYER_LOGOUT", "OnLogout")
+    local store = self:Store(true)
+    -- At login the zone answer is not settled until PLAYER_ENTERING_WORLD, and
+    -- a wrong "out" here would close a run that should resume.
+    if store and not store.open then self:SyncZone("load") end
+    if self.SyncShareEvents then self:SyncShareEvents() end
+end
+
+function RS:OnDisable()
+    self:CloseRun(false)
+    self:UnregisterAllEvents()
+    self.runEventsOn = false
+    self.roster = nil
+    if self.scanTimer then
+        self.scanTimer:Cancel()
+        self.scanTimer = nil
+    end
+    if self.StopShare then self:StopShare() end
+end
+
+function RS:OnEnteringWorld(_, isLogin, isReload)
+    local how = isLogin and "login" or (isReload and "load" or "zone")
+    self:SyncZone(how)
+    if self.OnZoneSettled then self:OnZoneSettled(how) end
+end
+
+function RS:OnLogout()
+    local open = self:OpenRun()
+    if open then Rules.OpenGap(open, time(), false) end
+end
+
+function RS:OnAliveChanged()
+    self:SyncZone("alive")
+end
+
+function RS:OnCombatStarted()
+    local open = self:OpenRun()
+    if not open or open.clockAt or open.seen then return end
+    open.clockAt = time()
+    self:SyncOptionalEvents()
+    self:Changed("clock")
+end
+
+function RS:OnCombatEnded()
+    self:ScanDeaths()
+    if self.OnCombatEnd then self:OnCombatEnd() end
+end
+
+---------------------------------------------------------------------------------
+-- Gains
+---------------------------------------------------------------------------------
+
+function RS:OnXPUpdate()
+    local open = self:OpenRun()
+    if not open then return end
+    Rules.AddXP(open, Safe(UnitXP("player")), Safe(UnitXPMax("player")))
+    self:Changed("foot")
+end
+
+function RS:OnLevelUp(_, level)
+    local open = self:OpenRun()
+    if open and type(Safe(level)) == "number" then open.levelEnd = level end
+end
+
+function RS:OnMoney(_, text)
+    local open = self:OpenRun()
+    if not open or KE:IsSecretValue(text) then return end
+    local coins = Rules.ParseCoins(text, _G.GOLD_AMOUNT, _G.SILVER_AMOUNT, _G.COPPER_AMOUNT)
+    if coins > 0 then
+        open.coins = (open.coins or 0) + coins
+        self:Changed("foot")
+    end
+end
+
+function RS:OnFactionChange(_, text)
+    local open = self:OpenRun()
+    if not open or KE:IsSecretValue(text) then return end
+    local faction, amount = Rules.ParseRep(text, _G.FACTION_STANDING_INCREASED)
+    if faction then open.rep[faction] = (open.rep[faction] or 0) + amount end
+end
+
+local function ItemQuality(link)
+    local quality = Rules.LinkQuality(link)
+    if quality then return quality end
+    local id = tonumber(link:match("|Hitem:(%d+)"))
+    if id and C_Item and C_Item.GetItemQualityByID then return C_Item.GetItemQualityByID(id) end
+    return nil
+end
+
+function RS:NoteItem(open, link, won)
+    local quality = ItemQuality(link)
+    if KE:IsSecretValue(quality) then return end
+    if Rules.BetterItem(open.itemQuality, quality, won) then
+        open.item, open.itemQuality = link, quality or 0
+    end
+end
+
+function RS:OnLoot(_, text)
+    local open = self:OpenRun()
+    if not open or KE:IsSecretValue(text) then return end
+    local link = Rules.OwnLootLink(text, _G.LOOT_ITEM_SELF)
+    if link then self:NoteItem(open, link, false) end
+end
+
+---------------------------------------------------------------------------------
+-- Team and deaths
+---------------------------------------------------------------------------------
+
+-- With surnames on, a character is "First Surname" and the second return is the
+-- surname. A surname that reads secret counts as a secret name, so a post never
+-- carries half a name.
+function RS:FullName(unit)
+    local name, second = UnitName(unit)
+    if not KE:UsesSurnames() then return KE:JoinCharacterName(name) end
+    if KE:IsSecretValue(second) then return nil end
+    return KE:JoinCharacterName(name, second)
+end
+
+-- Names are read here, out of the way of a fight, so a scan reads this cache and
+-- not an identity-restricted call. false marks a member whose name read secret.
+function RS:RefreshRoster(open)
+    local roster = self.roster or {}
+    self.roster = roster
+    wipe(roster)
+    local prefix, count
+    if IsInRaid() then
+        prefix, count = "raid", GetNumGroupMembers()
+    elseif IsInGroup() then
+        prefix, count = "party", GetNumGroupMembers() - 1
+    else
+        return
+    end
+    local own = self:FullName("player")
+    for i = 1, count do
+        local unit = prefix .. i
+        if Safe(UnitExists(unit)) then
+            local name = self:FullName(unit)
+            if not name then
+                roster[unit] = false
+                if open then open.teamSecret = true end
+            elseif name ~= own and name ~= _G.UNKNOWNOBJECT then
+                roster[unit] = name
+                if open then
+                    local _, class = UnitClass(unit)
+                    open.team[name] = Safe(class) or ""
+                end
+            end
+        end
+    end
+end
+
+function RS:ScanDeaths(seedOnly)
+    local open = self:OpenRun()
+    if not open or not self.roster then return end
+    self.deathFlags = self.deathFlags or {}
+    local samples = {}
+    for unit, name in pairs(self.roster) do
+        local dead, feign = UnitIsDead(unit), UnitIsFeignDeath(unit)
+        if name == false or KE:IsSecretValue(dead) or KE:IsSecretValue(feign) then
+            samples[#samples + 1] = { name = "", secret = true }
+        else
+            samples[#samples + 1] = { name = name, dead = dead, feign = feign }
+        end
+    end
+    local newly, fallback = Rules.ApplyDeathScan(self.deathFlags, samples, seedOnly)
+    local fellBack = fallback and not open.deathFallback
+    if fallback then open.deathFallback = true end
+    for _, name in ipairs(newly) do
+        open.deaths[name] = (open.deaths[name] or 0) + 1
+    end
+    if #newly > 0 or fellBack then self:Changed("foot") end
+end
+
+function RS:OnPlayerDead()
+    local open = self:OpenRun()
+    if not open then return end
+    open.deaths.you = (open.deaths.you or 0) + 1
+    self:Changed("foot")
+end
+
+-- UNIT_DIED's GUID is restricted, so it is only a trigger for one scan a frame.
+function RS:OnUnitDied()
+    if self.scanTimer then return end
+    self.scanTimer = C_Timer.NewTimer(0, function()
+        self.scanTimer = nil
+        self:ScanDeaths()
+    end)
+end
+
+function RS:OnRosterChanged()
+    local open = self:OpenRun()
+    if not open then return end
+    self:RefreshRoster(open)
+    self:ScanDeaths(true)
+    self:SyncOptionalEvents()
+end

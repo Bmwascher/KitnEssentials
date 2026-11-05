@@ -210,6 +210,7 @@ read_globals = {
     "IsInInstance", "GetInstanceInfo", "GetMinimapZoneText",
     "IsInRaid", "IsInGroup", "IsInGuild", "GetNumGroupMembers", "GetRaidRosterInfo", "GetRaidDifficultyID",
     "IsWargame", "IsArenaSkirmish", "SendChatMessage", "LE_PARTY_CATEGORY_INSTANCE", "LE_PARTY_CATEGORY_HOME",
+    "UnitXP", "UnitXPMax",
 
     -- Auras
     "C_UnitAuras", "AuraUtil",
