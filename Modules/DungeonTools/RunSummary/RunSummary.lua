@@ -637,13 +637,14 @@ function RS:OnDropUpdate(_, encounterID)
         local link, start = drop.itemHyperlink, drop.startTime
         if type(Safe(link)) == "string" and type(Safe(start)) == "number"
             and Rules.DropInWindow(start / 1000 + offset, killAt) then
-            local winner = drop.winner
+            local winner = Safe(drop.winner)
             local name = winner and Safe(winner.playerName)
-            if drop.allPassed then
+            local isSelf = winner and Safe(winner.isSelf) == true
+            if Safe(drop.allPassed) == true then
                 parts[#parts + 1] = link .. "\tall passed"
             elseif type(name) == "string" then
-                parts[#parts + 1] = link .. "\t" .. (winner.isSelf and "you" or name)
-                if winner.isSelf then self:NoteItem(open, link, true) end
+                parts[#parts + 1] = link .. "\t" .. (isSelf and "you" or name)
+                if isSelf then self:NoteItem(open, link, true) end
             elseif winner then
                 -- A winner whose name reads secret still shows the drop, marked unknown.
                 parts[#parts + 1] = link .. "\tnot kept for this run"

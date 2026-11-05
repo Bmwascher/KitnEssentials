@@ -174,7 +174,9 @@ local function DrawBoardRows(self, store, right, map, record)
     -- The race outlives its row, which the top 5 or the level filter can hide.
     if racing and not raceShown then ClearRaceRow(self, store, right, map, racing) end
     if #shown == 0 then
-        right:Add({ { text = Muted("Nobody in your guild has shared this one yet.") } })
+        local empty = #rows > 0 and "Nobody near your level has shared this one yet. Show All lists everyone."
+            or "Nobody in your guild has shared this one yet."
+        right:Add({ { text = Muted(empty), wrap = true } })
         return
     end
     right:Add({

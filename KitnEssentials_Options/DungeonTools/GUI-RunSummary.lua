@@ -159,7 +159,7 @@ GUIFrame:RegisterContent("RunSummary", function(scrollChild, yOffset)
                 mod:SetSharePace(checked)
             end), "all")
         end
-        card5:AddNote("Rows are what each player reported. Only your best, level and class, and boss names and times are sent.")
+        card5:AddNote("Rows are what each player reported. Only your best, deaths, level and class, and boss names, times and pace are sent.")
         yOffset = card5:GetNextOffset()
     end
 
