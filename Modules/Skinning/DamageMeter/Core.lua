@@ -19,6 +19,12 @@ KE.DamageMeter = DM
 -- Realm Names must not show realms there.
 DM.realmNamesAdmitted = not KE.IsFeatureAvailable or KE:IsFeatureAvailable("DamageMeterRealmNames") == true
 
+-- A string, so a later Enum.DamageMeterType value cannot collide with it. It
+-- stays out of METER_TYPE_NAMES, which SeedOverallMembers walks through the API.
+local THREAT_TYPE = "threat"
+DM.THREAT_TYPE = THREAT_TYPE
+DM.threatOffered = KE.IS_FOREVER == true
+
 local DEBUG_DM = false
 
 -- Module state. editModeRegistered tracks whether the dock mover is currently
@@ -327,6 +333,17 @@ local DM_DEFAULTS = {
         },
     },
 }
+
+if KE.IS_FOREVER then
+    DM_DEFAULTS.Threat = {
+        Bars = "AggroEdge",     -- "AggroEdge" | "PullRow"; one setting for all windows
+        ShowPets = true,
+        WarnEnabled = false,
+        WarnSound = "Aggro",
+        LostEnabled = false,
+        LostSound = "Aggro",
+    }
+end
 
 ---------------------------------------------------------------------------------
 -- DB Helper
@@ -3333,6 +3350,15 @@ function DM:CurrentSegmentToken()
     return (self.db and self.db._SegSerial) or 0
 end
 
+-- A saved Threat reads as Damage Done where Threat is not offered. It is never
+-- rewritten, so it is still Threat when the profile returns to Forever.
+function DM.ResolveMeterType(saved, offered)
+    if saved == THREAT_TYPE and not offered then
+        return Enum.DamageMeterType.DamageDone
+    end
+    return saved
+end
+
 -- The meter type a window should actually display, honoring a live in-world view
 -- override (right-click selector, Selector.lua). `cfg` is the resolved per-context
 -- config (ResolveWindowConfig); cfg.MeterType is the configured/auto-swap value.
@@ -3346,14 +3372,14 @@ function DM:EffectiveMeterType(winIdx, cfg)
     local window = windows and windows[winIdx]
     local ov = window and window.ViewOverride
     if ov == nil then
-        return cfg and cfg.MeterType
+        return DM.ResolveMeterType(cfg and cfg.MeterType, self.threatOffered)
     end
     if window.ViewOverrideToken == self:CurrentSegmentToken() then
-        return ov
+        return DM.ResolveMeterType(ov, self.threatOffered)
     end
     window.ViewOverride = nil
     window.ViewOverrideToken = nil
-    return cfg and cfg.MeterType
+    return DM.ResolveMeterType(cfg and cfg.MeterType, self.threatOffered)
 end
 
 -- In-world view pick (right-click selector, Selector.lua). Writes a per-window view
@@ -3942,6 +3968,7 @@ end
 -- nil-guarded: a missing meter-type key falls back to "Damage Done". Plain enum
 -- table lookups + string concat -- the enum config values are never secret.
 function DM:FormatWindowLabel(meterType, sessionType)
+    if meterType == THREAT_TYPE then return "Threat" end
     local typeName = self.METER_TYPE_NAMES[meterType] or "Damage Done"
     local sessName = self.SESSION_TYPE_NAMES[sessionType]
     if sessName and sessionType ~= Enum.DamageMeterSessionType.Current then
