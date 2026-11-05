@@ -1084,6 +1084,7 @@ function DM:OnDisable()
     if self.ReleaseChatSize then self:ReleaseChatSize() end
 
     self:UnregisterAllEvents()
+    if self.threatOffered and self.StopThreatWatch then self:StopThreatWatch() end
     if self.castFrame then self.castFrame:UnregisterAllEvents() end
     KE.CombatState:UnregisterListener("DamageMeter")
     if LibSpec then LibSpec.UnregisterGroup(self) end
@@ -1866,6 +1867,10 @@ end
 -- sessionID is non-nil the FromID variant is used (a specific stored session);
 -- otherwise the live FromType variant is used.
 function DM:GetSession(sessionType, dmType, sessionID)
+    -- Ahead of the history branch, so a pinned session cannot blank the view.
+    if dmType == THREAT_TYPE then
+        return self.ThreatSession and self:ThreatSession() or nil
+    end
     -- Negative id = local key-history snapshot (History.lua). The API only
     -- ever issues positive ids, so this cannot shadow a live session; the
     -- serve is a plain table read (no pcall needed). Resolved at runtime —
@@ -2275,6 +2280,7 @@ end
 -- ends the member's place in the harvestable set. A leaver who cannot be named
 -- could be anyone, so an unreadable roster closes recording.
 function DM:OnRosterChanged()
+    if self.threatOffered and self.ThreatRosterChanged then self:ThreatRosterChanged() end
     local recorded = next(self.meterSpecByGUID) ~= nil or next(self._specHarvestSet) ~= nil
     -- Leavers are marked while an ally row can resolve. Outside that, the next
     -- entry starts a fresh watch or promotes a watched fight.
@@ -3998,7 +4004,9 @@ end
 function DM:CachedSession(sessionType, dmType, sessionID)
     self._sessionCache = self._sessionCache or {}
 
-    local key = (sessionID and ("id:" .. sessionID) or ("t:" .. sessionType)) .. ":" .. dmType
+    -- One key whatever the pin: two Threat windows share one read per Tick.
+    local key = dmType == THREAT_TYPE and THREAT_TYPE
+        or ((sessionID and ("id:" .. sessionID) or ("t:" .. sessionType)) .. ":" .. dmType)
 
     local cached = self._sessionCache[key]
     if cached ~= nil then
@@ -4023,6 +4031,12 @@ end
 -- a fresh pull's empty first ticks). Runtime-only field, re-resolved every render,
 -- so a reset/wipe of stored sessions self-heals on the next paint.
 function DM:ResolveRenderSession(W, cfg, meterType)
+    if meterType == THREAT_TYPE then
+        W._fallbackSessionID = nil
+        -- Tick renders hidden windows too; a hidden Threat window must read nothing.
+        if not W.frame:IsVisible() then return nil end
+        return self:CachedSession(cfg.SessionType, meterType, W._curSessionID)
+    end
     local session = self:CachedSession(cfg.SessionType, meterType, W._curSessionID)
     W._fallbackSessionID = nil
     if not W._curSessionID
@@ -4175,7 +4189,9 @@ function DM:Tick(skipQuiet)
     for _, W in ipairs(self:VisibleWindows(context)) do
         local nowType = self:EffectiveMeterType(W.idx, self:ResolveWindowConfig(W.idx, context))
         local nowSeq = TypeSeq(nowType)
-        if not (skipQuiet and DM.PaintSkip(W._paintType, W._paintSeq, nowType, nowSeq, W._detailOpen)) then
+        -- No meter event moves Threat's sequence, so it counts as always due.
+        local alwaysDue = W._detailOpen or nowType == THREAT_TYPE
+        if not (skipQuiet and DM.PaintSkip(W._paintType, W._paintSeq, nowType, nowSeq, alwaysDue)) then
             if (debugprofilestop() - frameStart) > budget then
                 if not deferred then deferred = {} end
                 deferred[#deferred + 1] = W

@@ -399,6 +399,11 @@ function DM:CreateWindow(winIdx)
 
     -- Root window frame.
     W.frame = CreateFrame("Frame", "KE_DamageMeter_Window" .. winIdx, parent)
+    -- Removing or disabling one window hides its frame with the dock still shown.
+    if self.threatOffered then
+        W.frame:HookScript("OnShow", function() DM:OnThreatFrameShown() end)
+        W.frame:HookScript("OnHide", function() DM:SyncThreatWatch() end)
+    end
     if self.db and self.db.Strata then
         W.frame:SetFrameStrata(self.db.Strata)
     end
