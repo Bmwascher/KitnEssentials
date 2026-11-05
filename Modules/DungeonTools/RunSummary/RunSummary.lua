@@ -329,6 +329,8 @@ end
 
 function RS:OnAliveChanged()
     self:SyncZone("alive")
+    -- Coming back to life outside closes the run, and its new best may be waiting to send.
+    if self.BoardTry then self:BoardTry() end
 end
 
 function RS:OnCombatStarted()
@@ -528,12 +530,6 @@ function RS:PickPar(store, open)
     open.par = Rules.ChoosePar(race, own, teammate, open.bosses)
 end
 
-local function DeathTotal(run)
-    local total = 0
-    for _, count in pairs(run.deaths or {}) do total = total + count end
-    return total
-end
-
 -- announce is false for a run closed by turning off or at login, which shares nothing.
 function RS:SettleBest(store, open, record, announce)
     local best = record.best
@@ -545,7 +541,7 @@ function RS:SettleBest(store, open, record, announce)
     record.best = {
         clear = open.clear,
         bosses = open.bosses,
-        deaths = DeathTotal(open),
+        deaths = Rules.DeathTotal(open),
         level = open.levelEnd or open.level,
         class = open.class,
         splits = open.splits,

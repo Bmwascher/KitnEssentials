@@ -397,8 +397,7 @@ function RS:DrawRuns(store)
     })
     for _, run in ipairs(store.runs) do
         local isOpen = self.winRun == run.id
-        local deaths = 0
-        for _, count in pairs(run.deaths or {}) do deaths = deaths + count end
+        local deaths = Rules.DeathTotal(run)
         pane:Add({
             { text = Muted(DateText(run.left or run.entered)), x = 4, width = 58 },
             { text = run.name or "", x = 66, width = 220 },
@@ -674,11 +673,11 @@ function RS:ClearHistory()
     local open = store.open
     local account = self:Account(open ~= nil)
     if open and account then
+        local keep = {}
         for _, list in ipairs({ self:RunSplits(store, open), self:ParSplits(store, open) or {} }) do
-            for _, split in ipairs(list) do
-                if split.name then Rules.AddName(account.names, split.enc, split.name) end
-            end
+            for _, split in ipairs(list) do keep[#keep + 1] = split end
         end
+        Rules.KeepNames(account.names, keep)
     end
     store.runs, store.kills, store.dungeons = {}, {}, {}
     store.pending, store.race = nil, nil

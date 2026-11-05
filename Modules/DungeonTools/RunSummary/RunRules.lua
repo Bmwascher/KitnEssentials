@@ -516,6 +516,16 @@ end
 
 local DEATHS_HEAD = "deaths: "
 
+-- Once a scan fell back, only your own deaths are known, so the total is yours alone,
+-- as the timer and the posted line already say.
+function Rules.DeathTotal(run)
+    local deaths = run.deaths or {}
+    if run.deathFallback then return deaths.you or 0 end
+    local total = 0
+    for _, count in pairs(deaths) do total = total + count end
+    return total
+end
+
 function Rules.DeathsText(run, posted, ownName)
     local deaths = run.deaths or {}
     if run.deathFallback then
@@ -1150,6 +1160,74 @@ end
 function Rules.TakesRecord(row, prior, mine)
     if not mine or not Rules.IsBetter(row, mine) then return false end
     return not prior or Rules.IsBetter(row, prior)
+end
+
+-- The value a sender was last heard at: their row, or the value already announced
+-- after the top 5 dropped them. An older save has no told list.
+function Rules.BoardPrior(entry, sender)
+    if not entry then return nil end
+    return entry.rows[sender] or (entry.told and entry.told[sender])
+end
+
+local TOLD_MAX = 20
+
+-- Kept apart from the rows, so eviction from the top 5 cannot repeat an announcement.
+function Rules.BoardTold(entry, sender, row, now)
+    entry.told = entry.told or {}
+    entry.told[sender] = { bosses = row.bosses, clear = row.clear, at = now }
+    local count, oldest, oldestAt = 0, nil, nil
+    for key, told in pairs(entry.told) do
+        count = count + 1
+        if not oldestAt or (told.at or 0) < oldestAt then oldest, oldestAt = key, told.at or 0 end
+    end
+    if count > TOLD_MAX and oldest then entry.told[oldest] = nil end
+end
+
+-- Bests waiting to send, one per dungeon, as map id keys. An older save held a single
+-- one as { map = id }, which reads the same.
+function Rules.PendingMaps(pending)
+    local maps = {}
+    if type(pending) ~= "table" then return maps end
+    for key, value in pairs(pending) do
+        if key == "map" and type(value) == "number" then
+            maps[#maps + 1] = value
+        elseif type(key) == "number" and value == true then
+            maps[#maps + 1] = key
+        end
+    end
+    table.sort(maps)
+    return maps
+end
+
+function Rules.PendingAdd(pending, map)
+    local out = {}
+    for _, other in ipairs(Rules.PendingMaps(pending)) do out[other] = true end
+    out[map] = true
+    return out
+end
+
+-- Clear History deletes the kills that held the open run's boss names, so those names
+-- stay even at the cap: each one missing takes the place of a name the run does not need.
+function Rules.KeepNames(names, splits)
+    local wanted = {}
+    for _, split in ipairs(splits) do
+        if split.name then wanted[split.enc] = split.name end
+    end
+    for enc, name in pairs(wanted) do
+        if not names[enc] then
+            local count = 0
+            for _ in pairs(names) do count = count + 1 end
+            if count >= NAMES_MAX then
+                for other in pairs(names) do
+                    if not wanted[other] then
+                        names[other] = nil
+                        break
+                    end
+                end
+            end
+        end
+        names[enc] = name
+    end
 end
 
 function Rules.NearLevel(level, mine)

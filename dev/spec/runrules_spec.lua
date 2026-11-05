@@ -435,6 +435,13 @@ describe("run summary: lines", function()
         assert.equals("deaths: Dunni Rat 2, Kitnwar Skywolf 1", Rules.DeathsText({ deaths = { ["Dunni Rat"] = 2, you = 1 } }, true, "Kitnwar Skywolf"))
     end)
 
+    it("totals a run's deaths, your own alone once a scan fell back", function()
+        assert.equals(0, Rules.DeathTotal({}))
+        assert.equals(4, Rules.DeathTotal({ deaths = { you = 1, Ashlin = 3 } }))
+        assert.equals(1, Rules.DeathTotal({ deaths = { you = 1, Ashlin = 3 }, deathFallback = true }))
+        assert.equals(0, Rules.DeathTotal({ deaths = { Ashlin = 3 }, deathFallback = true }))
+    end)
+
     it("drops facts with nothing to report, and posts no reputation", function()
         local empty = { bosses = 0, wipes = 0, deaths = {}, xp = 0, coins = 0, level = 19, levelEnd = 19 }
         assert.same({ "no deaths" }, Rules.Facts(empty, ALL, {}))
@@ -978,6 +985,18 @@ describe("run summary: board and send gates", function()
         assert.equals(text, Rules.HeardSplits(splits, nil), "with no name table it still stores the splits")
     end)
 
+    it("keeps the open run's boss names when the name list is full", function()
+        local names = {}
+        for i = 1, 500 do names[i] = "N" end
+        Rules.KeepNames(names, { { enc = 900, name = "Rhahk'Zor" }, { enc = 901 }, { enc = 3, name = "Sneed" } })
+        assert.equals("Rhahk'Zor", names[900])
+        assert.equals("Sneed", names[3], "a name already held is updated")
+        assert.is_nil(names[901])
+        local count = 0
+        for _ in pairs(names) do count = count + 1 end
+        assert.equals(500, count, "one name the run does not need gave way")
+    end)
+
     it("says a record was taken once per improved value", function()
         local mine = { bosses = 7, clear = 2000 }
         assert.is_true(Rules.TakesRecord({ bosses = 7, clear = 1900 }, nil, mine))
@@ -985,6 +1004,33 @@ describe("run summary: board and send gates", function()
         assert.is_true(Rules.TakesRecord({ bosses = 7, clear = 1800 }, { bosses = 7, clear = 1900 }, mine))
         assert.is_false(Rules.TakesRecord({ bosses = 7, clear = 2100 }, nil, mine))
         assert.is_false(Rules.TakesRecord({ bosses = 7, clear = 1900 }, nil, nil))
+    end)
+
+    it("does not announce a sender twice for one value after the top 5 drops them", function()
+        local board, mine = {}, { bosses = 7, clear = 2000 }
+        for i = 1, 5 do Rules.BoardAdd(board, 36, "P" .. i, { bosses = 7, clear = 1000 + i }, i) end
+        local row = { bosses = 7, clear = 1900 }
+        assert.is_true(Rules.TakesRecord(row, Rules.BoardPrior(board[36], "Ashlin"), mine))
+        Rules.BoardAdd(board, 36, "Ashlin", row, 6)
+        Rules.BoardTold(board[36], "Ashlin", row, 6)
+        assert.is_nil(board[36].rows.Ashlin, "the top 5 dropped the row")
+        assert.is_false(Rules.TakesRecord({ bosses = 7, clear = 1900 }, Rules.BoardPrior(board[36], "Ashlin"), mine))
+        assert.is_true(Rules.TakesRecord({ bosses = 7, clear = 1800 }, Rules.BoardPrior(board[36], "Ashlin"), mine),
+            "a faster value is new")
+        assert.is_nil(Rules.BoardPrior(nil, "Ashlin"))
+        assert.is_nil(Rules.BoardPrior({ rows = {} }, "Ashlin"), "an older save has no told list")
+        for i = 1, 21 do Rules.BoardTold(board[36], "T" .. i, row, 10 + i) end
+        local count = 0
+        for _ in pairs(board[36].told) do count = count + 1 end
+        assert.equals(20, count, "the oldest gives way at 20")
+    end)
+
+    it("keeps one pending best per dungeon and reads an older single one", function()
+        assert.same({}, Rules.PendingMaps(nil))
+        assert.same({ 36 }, Rules.PendingMaps({ map = 36 }), "an older save")
+        local pending = Rules.PendingAdd({ map = 36 }, 48)
+        assert.same({ 36, 48 }, Rules.PendingMaps(pending))
+        assert.same({ 36, 48 }, Rules.PendingMaps(Rules.PendingAdd(pending, 48)), "a dungeon waits once")
     end)
 
     it("takes a level within 3 as near", function()

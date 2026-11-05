@@ -27,33 +27,44 @@ end
 
 function RS:OnBestChanged(store, open)
     if not self.db.ShareBoard or type(open.map) ~= "number" or open.map == 0 then return end
-    store.pending = { map = open.map }
+    store.pending = Rules.PendingAdd(store.pending, open.map)
 end
 
-local function SendAllowed(self)
-    local state = self:CurrentInstance()
-    return Rules.BoardSendDecision(KE:IsChatMessagingLocked(), InCombatLockdown(), state ~= "out", IsInGuild())
+-- Any instance counts, a battleground or arena included, and so does a secret answer.
+local function Inside()
+    local inside = IsInInstance()
+    return KE:IsSecretValue(inside) or inside == true
 end
 
+local function SendAllowed()
+    return Rules.BoardSendDecision(KE:IsChatMessagingLocked(), InCombatLockdown(), Inside(), IsInGuild())
+end
+
+-- Each dungeon's best sends once. A hold keeps it and every later one for the next chance.
 function RS:BoardTry()
     local store = self:Store()
-    local pending = store and store.pending
-    if not pending or not self.db.ShareBoard then return end
-    local decision = SendAllowed(self)
+    local maps = store and Rules.PendingMaps(store.pending)
+    if not maps or #maps == 0 or not self.db.ShareBoard then return end
+    local decision = SendAllowed()
     if decision == "hold" then return end
     if decision == "drop" then
         store.pending = nil
         return
     end
-    local record = store.dungeons[pending.map]
     local account = self:Account(true)
-    local message = record and account and Rules.EncodeBest(pending.map, record.best, store.kills, account.names, Rules.CHAT_LIMIT)
-    if not message then
-        store.pending = nil
-        return
+    local left = {}
+    for i, map in ipairs(maps) do
+        local record = store.dungeons[map]
+        local message = record and account and Rules.EncodeBest(map, record.best, store.kills, account.names, Rules.CHAT_LIMIT)
+        if message then
+            local ok, result = self:SendShare(message, "GUILD")
+            if Rules.BoardResultDecision(ok, result) == "hold" then
+                for j = i, #maps do left[maps[j]] = true end
+                break
+            end
+        end
     end
-    local ok, result = self:SendShare(message, "GUILD")
-    if Rules.BoardResultDecision(ok, result) ~= "hold" then store.pending = nil end
+    store.pending = next(left) and left or nil
 end
 
 local function Reply(self, map)
@@ -61,7 +72,7 @@ local function Reply(self, map)
     local store = self:Store()
     local record = store and store.dungeons[map]
     local account = self:Account(true)
-    if not record or not account or SendAllowed(self) ~= "send" then return end
+    if not record or not account or SendAllowed() ~= "send" then return end
     local message = Rules.EncodeBest(map, record.best, store.kills, account.names, Rules.CHAT_LIMIT)
     if message then self:SendShare(message, "GUILD") end
 end
@@ -71,9 +82,8 @@ function RS:HearBoard(message, sender)
     if not store then return end
     if message.kind == "Q1" then
         local record = store.dungeons[message.map]
-        local state = self:CurrentInstance()
         local now = GetTime()
-        if self.replyTimer or not Rules.ReplyDecision(record and record.best ~= nil, state ~= "out", now, lastReply) then return end
+        if self.replyTimer or not Rules.ReplyDecision(record and record.best ~= nil, Inside(), now, lastReply) then return end
         lastReply = now
         -- Every online player hears one ask, so the replies spread out.
         self.replyTimer = C_Timer.NewTimer(REPLY_MIN + math.random() * REPLY_SPREAD, function()
@@ -94,13 +104,14 @@ function RS:HearBoard(message, sender)
         splits = splits,
         at = time(),
     }
-    local entry = account.board[message.map]
-    local prior = entry and entry.rows[sender]
+    local prior = Rules.BoardPrior(account.board[message.map], sender)
     local record = store.dungeons[message.map]
-    if Rules.TakesRecord(row, prior, record and record.best) then
+    local takes = Rules.TakesRecord(row, prior, record and record.best)
+    if takes then
         KE:Print(self:SenderName(sender) .. " took your " .. (record.name or "") .. " record: " .. Rules.FormatTime(row.clear))
     end
     Rules.BoardAdd(account.board, message.map, sender, row, row.at)
+    if takes then Rules.BoardTold(account.board[message.map], sender, row, row.at) end
     if self.winTab == "Guild" then self:DrawWindowTab() end
 end
 
@@ -123,8 +134,7 @@ end
 
 local function Ask(self, map)
     local now = GetTime()
-    local state = self:CurrentInstance()
-    if not Rules.AskDecision(state ~= "out", now, asks[map]) or SendAllowed(self) ~= "send" then return end
+    if not Rules.AskDecision(Inside(), now, asks[map]) or SendAllowed() ~= "send" then return end
     asks[map] = now
     self:SendShare("Q1:" .. map, "GUILD")
 end
