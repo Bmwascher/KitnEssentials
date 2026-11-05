@@ -3970,6 +3970,7 @@ do
         [Enum.DamageMeterType.Dispels]              = I .. "dm_dispel.tga",
         [Enum.DamageMeterType.Deaths]               = I .. "dm_deaths.tga",
     }
+    if DM.threatOffered then DM.METER_TYPE_ICONS[THREAT_TYPE] = I .. "dm_threat.tga" end
 end
 
 -- Single source of truth for a window's human label -- the EXACT string the
