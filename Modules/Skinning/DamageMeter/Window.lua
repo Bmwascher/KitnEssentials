@@ -938,7 +938,6 @@ function DM:ReapplyBarVisuals(W)
         -- size, so a settings apply is what re-snaps it.
         bar._layoutKey = nil
         bar._threatValKey = nil
-        bar._threatBlockText = nil
         bar._threatOutlineSet = nil
     end
 
@@ -1954,10 +1953,13 @@ local THREAT_BLOCK_COLORS = {
     amber = { 0xB4 / 255, 0x79 / 255, 0x0A / 255 },
     red = { 0xC8 / 255, 0x23 / 255, 0x1C / 255 },
 }
-local THREAT_BLOCK_PAD = 6
+-- The value sits 3 from the row's right edge; the same gap on its left centers it.
+local THREAT_BLOCK_PAD = 3
 
--- The number's color, the block behind it and the own-row outline. All of a
--- Threat row's text is plain, so its width can be read.
+-- The number's color, the block behind it and the own-row outline. The block gets
+-- its left edge from an anchor, as the name gets its right edge, and never measures
+-- the value: bars are pooled, so this string may have held another view's secret
+-- text, and its measured width can stay secret after a plain SetText.
 function DM:PaintThreatValue(bar, src, db)
     local row = bar.row
     bar._threatDressed = true
@@ -1983,16 +1985,13 @@ function DM:PaintThreatValue(bar, src, db)
             block:SetTexture("Interface\\Buttons\\WHITE8X8")
             block:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 0)
             block:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
+            block:SetPoint("LEFT", row.value, "LEFT", -THREAT_BLOCK_PAD, 0)
             bar.threatBlock = block
         end
         if bar._threatBlockTier ~= tier then
             bar._threatBlockTier = tier
             local c = THREAT_BLOCK_COLORS[tier]
             block:SetVertexColor(c[1], c[2], c[3], 1)
-        end
-        if bar._threatBlockText ~= src.threatText then
-            bar._threatBlockText = src.threatText
-            block:SetWidth(KE:PixelSnap(math_ceil(row.value:GetStringWidth() or 0) + THREAT_BLOCK_PAD))
         end
         block:Show()
     elseif block then
