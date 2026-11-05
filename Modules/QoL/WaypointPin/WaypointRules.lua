@@ -215,7 +215,7 @@ end
 
 function Rules.CheckStops(stops, canSet, isPlain)
     if type(stops) ~= "table" or #stops == 0 then return "args" end
-    -- By index, so a hole in the array is a refusal and not a skipped stop.
+    -- By index, so a hole below the length is a refusal and not a skipped stop.
     for i = 1, #stops do
         local stop = stops[i]
         if type(stop) ~= "table" then return "args" end
