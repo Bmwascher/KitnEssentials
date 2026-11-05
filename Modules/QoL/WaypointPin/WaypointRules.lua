@@ -268,6 +268,15 @@ function Rules.WriteTook(wasSet, spot, map, x, y)
     return wasSet == true or Rules.SameSpot(spot, map, x, y)
 end
 
+-- tracked is whether the waypoint is the game's target, or nil with nothing tracked:
+-- the game's own handler may already have cleared what was reached. last is that
+-- answer from the last time something was tracked.
+function Rules.RouteStopReached(isWaypoint, tracked, last)
+    if isWaypoint then return false end
+    if tracked == nil then return last end
+    return tracked
+end
+
 function Rules.RouteOnStop(route, map, x, y)
     local stop = route.stops[route.at]
     return OnSpot(stop[2], stop[3], stop[4], map, x, y)

@@ -64,7 +64,7 @@ local target = {}
 local targetKey
 local ticker, ticks, lastSampleAt = nil, 0, nil
 local partsFrame, attached, offsetFrame
-local holding, holdGen, holdX, holdY, holdStale = false, 0, nil, nil, false
+local holding, holdGen, holdX, holdY, holdLift, holdStale = false, 0, nil, nil, nil, false
 local inCombat = false
 local travel, arrival, tripStart
 local wasClose, reached, questSounded = false, false, false
@@ -108,7 +108,7 @@ local function ResetTarget()
     travel, arrival = Rules.NewTravel(), Rules.NewArrival()
     tripStart, lastSampleAt = nil, nil
     wasClose, reached, questSounded = false, false, false
-    holdX, holdY = nil, nil
+    holdX, holdY, holdLift = nil, nil, nil
     fadeNear, yardsText = 1, ""
     ForgetDrawn()
 end
@@ -478,7 +478,7 @@ local function BeginHold()
 
     V.SetDown(pin, false)
     V.SetGround(pin, false)
-    V.SetMarkerPose(pin, 1, lastLift or 0)
+    V.SetMarkerPose(pin, 1, holdLift or 0)
     V.SetArrived(pin, true)
     V.SetLabels(pin, target.name, sub)
     V.SetYards(pin, TEXT_ARRIVED)
@@ -638,7 +638,7 @@ local function Tick()
 
     if not clamped and yards <= db.ArrivalDistance + NEAR_MARGIN then
         local x, y = pin:GetCenter()
-        if not issecretvalue(x) and not issecretvalue(y) and x then holdX, holdY = x, y end
+        if not issecretvalue(x) and not issecretvalue(y) and x then holdX, holdY, holdLift = x, y, lastLift end
     end
 
     if barOn and dx then

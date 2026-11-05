@@ -83,6 +83,35 @@ describe("waypoint helper's guards", function()
         assert.is_nil(W.GetRoute())
     end)
 
+    it("advances a route on its own stop's arrival, and not on another target's", function()
+        wasSet = true
+        _G.Enum.SuperTrackingType = { UserWaypoint = 1, Quest = 2 }
+        local kind = 1
+        _G.C_SuperTrack.GetHighestPrioritySuperTrackingType = function() return kind end
+        W.PlaceRoute("Route", { { "One", 12, 50, 50 }, { "Two", 12, 60, 60 }, { "Three", 12, 70, 70 } })
+        local watch = _G.frames[1]
+        point = { uiMapID = 12, position = { x = 0.5, y = 0.5 } }
+
+        kind = 2
+        watch:Fire("SUPER_TRACKING_CHANGED")
+        watch:Fire("NAVIGATION_DESTINATION_REACHED", false)
+        assert.equals(1, select(2, W.GetRoute()))
+        kind = nil
+        watch:Fire("NAVIGATION_DESTINATION_REACHED", false)
+        assert.equals(1, select(2, W.GetRoute()))
+
+        kind = 1
+        watch:Fire("SUPER_TRACKING_CHANGED")
+        kind = nil
+        watch:Fire("NAVIGATION_DESTINATION_REACHED", false)
+        assert.equals(2, select(2, W.GetRoute()))
+
+        kind = 1
+        point = { uiMapID = 12, position = { x = 0.6, y = 0.6 } }
+        watch:Fire("NAVIGATION_DESTINATION_REACHED", false)
+        assert.equals(3, select(2, W.GetRoute()))
+    end)
+
     it("forgets a saved record with a bad field instead of raising an error", function()
         store.WaypointPlaced = { title = "Bad", map = 12, x = "far", y = 50 }
         point = { uiMapID = 12, position = { x = 0.5, y = 0.5 } }

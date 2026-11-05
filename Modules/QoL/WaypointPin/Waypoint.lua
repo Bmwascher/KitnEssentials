@@ -10,6 +10,7 @@ local KE = select(2, ...)
 local Rules = KE.WaypointRules
 local C_Map, C_SuperTrack, C_Timer = C_Map, C_SuperTrack, C_Timer
 local CreateFrame = CreateFrame
+local Enum = Enum
 local pcall, type, unpack = pcall, type, unpack
 
 local W = {}
@@ -163,11 +164,21 @@ local function SyncRoute()
     if route and not Rules.RouteOnStop(route, ReadPoint()) then EndRoute() end
 end
 
+local function ReadWaypointTracked()
+    local kind = C_SuperTrack.GetHighestPrioritySuperTrackingType()
+    if issecretvalue(kind) or kind == nil then return nil end
+    return kind == Enum.SuperTrackingType.UserWaypoint
+end
+
 local function OnRouteEvent(_, event, isWaypoint)
     if not route then return end
     if event == "USER_WAYPOINT_UPDATED" then
         SyncRoute()
-    elseif not isWaypoint and Rules.RouteOnStop(route, ReadPoint()) then
+    elseif event == "SUPER_TRACKING_CHANGED" then
+        local tracked = ReadWaypointTracked()
+        if tracked ~= nil then route.tracked = tracked end
+    elseif Rules.RouteStopReached(isWaypoint, ReadWaypointTracked(), route.tracked)
+        and Rules.RouteOnStop(route, ReadPoint()) then
         routeGeneration = routeGeneration + 1
         local generation = routeGeneration
         C_Timer.After(Rules.ARRIVAL_HOLD, function() AfterHold(generation) end)
@@ -243,13 +254,14 @@ function W.PlaceRoute(title, stops)
     EndRoute()
     RemoveOwnTomTom()
     routeGeneration = routeGeneration + 1
-    route = { title = title, stops = Rules.CopyStops(stops), at = 1 }
+    route = { title = title, stops = Rules.CopyStops(stops), at = 1, tracked = true }
     if not watch then
         watch = CreateFrame("Frame")
         watch:SetScript("OnEvent", OnRouteEvent)
     end
     watch:RegisterEvent("USER_WAYPOINT_UPDATED")
     watch:RegisterEvent("NAVIGATION_DESTINATION_REACHED")
+    watch:RegisterEvent("SUPER_TRACKING_CHANGED")
     return PlaceStop()
 end
 
