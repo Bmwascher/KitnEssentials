@@ -168,3 +168,207 @@ describe("run summary: XP, coins and eviction", function()
         assert.is_nil(Rules.FindRun(runs, 100))
     end)
 end)
+
+describe("run summary: best, records and items", function()
+    local Rules
+
+    before_each(function()
+        Rules = L.loadRunRules()
+    end)
+
+    it("applies the best rule", function()
+        local best = { bosses = 5, clear = 1000 }
+        local cases = {
+            { name = "no best yet", run = { bosses = 1, clear = 2000 }, best = nil, want = true },
+            { name = "more bosses, slower", run = { bosses = 6, clear = 2000 }, best = best, want = true },
+            { name = "fewer bosses, faster", run = { bosses = 4, clear = 500 }, best = best, want = false },
+            { name = "same bosses, faster", run = { bosses = 5, clear = 999 }, best = best, want = true },
+            { name = "same bosses, slower", run = { bosses = 5, clear = 1001 }, best = best, want = false },
+            { name = "same bosses, equal", run = { bosses = 5, clear = 1000 }, best = best, want = false },
+            { name = "no boss kill", run = { bosses = 0 }, best = nil, want = false },
+        }
+        for _, c in ipairs(cases) do
+            assert.equals(c.want, Rules.IsBetter(c.run, c.best), c.name)
+        end
+    end)
+
+    it("detects a first kill and a record", function()
+        local cases = {
+            { name = "first kill", count = 0, best = nil, took = 50, want = "first" },
+            { name = "first kill with no length", count = 0, best = nil, took = nil, want = "first" },
+            { name = "faster", count = 3, best = 60, took = 50, want = "record" },
+            { name = "slower", count = 3, best = 60, took = 70, want = nil },
+            { name = "no length", count = 3, best = 60, took = nil, want = nil },
+            { name = "no earlier length", count = 3, best = nil, took = 50, want = nil },
+        }
+        for _, c in ipairs(cases) do
+            assert.equals(c.want, Rules.KillResult(c.count, c.best, c.took), c.name)
+        end
+    end)
+
+    it("merges two ids with one name in one map", function()
+        local kills = {
+            [1] = { name = "Cookie", map = 36, n = 2, best = 50, first = 100, at = { 100, 300 }, took = { 50, false }, run = { 9, 9 } },
+            [2] = { name = "Cookie", map = 36, n = 1, best = 40, first = 200, at = { 200 }, took = { 40 }, run = { 8 } },
+            [3] = { name = "Sneed", map = 36, n = 1, first = 400, at = { 400 }, took = { false }, run = { 7 } },
+            [4] = { name = "Cookie", map = 99, n = 5, best = 1, first = 1, at = { 1 }, took = { 1 }, run = { 1 } },
+        }
+        local rows = Rules.MergeKills(kills, 36, 10)
+        assert.equals(2, #rows)
+        assert.equals("Cookie", rows[1].name)
+        assert.equals(3, rows[1].n)
+        assert.equals(40, rows[1].best)
+        assert.equals(300, rows[1].kills[1].at)
+        assert.equals(100, rows[1].kills[3].at)
+        local count, best = Rules.KillTotals(kills, 36, "Cookie")
+        assert.equals(3, count)
+        assert.equals(40, best)
+    end)
+
+    it("picks the best item", function()
+        local cases = {
+            { name = "a won common", cur = nil, new = 1, won = true, want = true },
+            { name = "a looted uncommon", cur = nil, new = 2, won = false, want = false },
+            { name = "a looted rare", cur = nil, new = 3, won = false, want = true },
+            { name = "higher replaces", cur = 2, new = 3, won = true, want = true },
+            { name = "a tie keeps the first", cur = 3, new = 3, won = true, want = false },
+            { name = "lower keeps", cur = 4, new = 3, won = true, want = false },
+        }
+        for _, c in ipairs(cases) do
+            assert.equals(c.want, Rules.BetterItem(c.cur, c.new, c.won), c.name)
+        end
+    end)
+end)
+
+describe("run summary: pace, par and the boss list", function()
+    local Rules
+
+    before_each(function()
+        Rules = L.loadRunRules()
+    end)
+
+    it("round-trips splits with and without pace", function()
+        local text = Rules.AppendSplit(nil, 2747, 1872, -130, 62)
+        text = Rules.AppendSplit(text, 12, 2000, nil, nil)
+        local list = Rules.DecodeSplits(text)
+        assert.equals(2, #list)
+        assert.equals(2747, list[1].enc)
+        assert.equals(1872, list[1].at)
+        assert.equals(-130, list[1].pace)
+        assert.equals(62, list[1].took)
+        assert.is_nil(list[2].pace)
+        assert.is_nil(list[2].took)
+    end)
+
+    it("measures pace against the same boss", function()
+        local par = { { enc = 1, name = "A", at = 100 }, { enc = 2, name = "B", at = 200 } }
+        assert.equals(-10, Rules.PaceAt(par, 1, "A", 90))
+        assert.equals(15, Rules.PaceAt(par, 77, "B", 215), "a second id with the same name")
+        assert.is_nil(Rules.PaceAt(par, 3, "C", 300), "a boss the par lacks")
+        assert.is_nil(Rules.PaceAt(nil, 1, "A", 90), "no par")
+    end)
+
+    it("chooses a par in order, and a teammate only before the first kill", function()
+        local race, best, mate = { id = "race" }, { id = "best" }, { id = "mate" }
+        assert.equals(race, Rules.ChoosePar(race, best, mate, 3))
+        assert.equals(best, Rules.ChoosePar(nil, best, mate, 3))
+        assert.equals(mate, Rules.ChoosePar(nil, nil, mate, 0))
+        assert.is_nil(Rules.ChoosePar(nil, nil, mate, 1))
+    end)
+
+    it("builds the list from par order and learned bosses, hiding nameless rows until they die", function()
+        local par = { { enc = 1, name = "A", at = 100 }, { enc = 2, at = 200 }, { enc = 3, name = "C", at = 300 } }
+        local learned = { { enc = 9, name = "Z" } }
+        local run = { { enc = 1, name = "A", at = 90, pace = -10, took = 30 }, { enc = 7, name = "New", at = 150 } }
+        local rows, known = Rules.BossRows(nil, par, learned, run)
+        local names = {}
+        for i, row in ipairs(rows) do names[i] = row.name end
+        assert.same({ "A", "C", "Z", "New" }, names)
+        assert.is_true(known)
+        assert.equals(90, rows[1].done)
+        assert.equals(100, rows[1].par)
+        assert.is_true(rows[4].isNew)
+        assert.is_falsy(rows[1].isNew)
+    end)
+
+    it("puts the journal first and joins a second id by name", function()
+        local journal = { { enc = 1, name = "A" }, { enc = 2, name = "B" } }
+        local run = { { enc = 11, name = "A", at = 50 } }
+        local rows, known = Rules.BossRows(journal, nil, nil, run)
+        assert.equals(2, #rows)
+        assert.equals(50, rows[1].done)
+        assert.is_true(known)
+    end)
+
+    it("reports an unknown list", function()
+        local rows, known = Rules.BossRows(nil, nil, nil, {})
+        assert.equals(0, #rows)
+        assert.is_false(known)
+    end)
+
+    it("caps the rows and counts the rest", function()
+        local rows = {}
+        for i = 1, 15 do rows[i] = { name = "B" .. i } end
+        local shown, extra = Rules.CapRows(rows, 12)
+        assert.equals(12, #shown)
+        assert.equals(3, extra)
+        assert.equals(0, select(2, Rules.CapRows({ {} }, 12)))
+    end)
+
+    it("freezes on the last known boss, resumes on a new one, and never on an unknown list", function()
+        local par = { { enc = 1, name = "A" }, { enc = 2, name = "Last" } }
+        local last = Rules.LastKnown(nil, par)
+        assert.equals("Last", last.name)
+        assert.equals(9, Rules.LastKnown({ { enc = 9, name = "J" } }, par).enc, "the journal wins")
+        assert.is_nil(Rules.LastKnown(nil, nil))
+        assert.is_false(Rules.IsFrozen(last, { { enc = 1 } }))
+        assert.is_true(Rules.IsFrozen(last, { { enc = 1 }, { enc = 2 } }))
+        assert.is_false(Rules.IsFrozen(last, { { enc = 2 }, { enc = 50 } }), "a new boss resumes it")
+        assert.is_false(Rules.IsFrozen(nil, { { enc = 1 } }))
+    end)
+
+    it("calls a run cleared when the last known boss died, or any kill on an unknown list", function()
+        local last = { enc = 2, name = "Last" }
+        assert.is_true(Rules.IsCleared(last, { { enc = 1 }, { enc = 2 } }))
+        assert.is_true(Rules.IsCleared(last, { { enc = 22, name = "Last" } }), "a second id with the same name")
+        assert.is_false(Rules.IsCleared(last, { { enc = 1 } }))
+        assert.is_true(Rules.IsCleared(nil, { { enc = 1 } }))
+        assert.is_false(Rules.IsCleared(nil, {}))
+    end)
+
+    it("names the outcome of a run", function()
+        local best = { bosses = 7, clear = 2000 }
+        local cases = {
+            { name = "not cleared", run = { bosses = 3, clear = 500 }, best = best, cleared = false, kind = "left" },
+            { name = "no bosses", run = { bosses = 0 }, best = nil, cleared = true, kind = "left" },
+            { name = "first", run = { bosses = 8, clear = 3000 }, best = nil, cleared = true, kind = "first" },
+            { name = "faster", run = { bosses = 7, clear = 1870 }, best = best, cleared = true, kind = "faster", gap = 130 },
+            { name = "more", run = { bosses = 9, clear = 2500 }, best = best, cleared = true, kind = "more", more = 2 },
+            { name = "slower", run = { bosses = 7, clear = 2100 }, best = best, cleared = true, kind = "slower", gap = 100 },
+            { name = "equal", run = { bosses = 7, clear = 2000 }, best = best, cleared = true, kind = "slower", gap = 0 },
+            { name = "fewer and faster", run = { bosses = 6, clear = 1800 }, best = best, cleared = true, kind = "cleared" },
+            { name = "fewer and slower", run = { bosses = 6, clear = 2100 }, best = best, cleared = true, kind = "slower", gap = 100 },
+        }
+        for _, c in ipairs(cases) do
+            local outcome = Rules.Outcome(c.run, c.best, c.cleared)
+            assert.equals(c.kind, outcome.kind, c.name)
+            assert.equals(c.gap, outcome.gap, c.name)
+            assert.equals(c.more, outcome.more, c.name)
+        end
+    end)
+
+    it("rolls up one place's kept runs", function()
+        local runs = {
+            { map = 36, name = "D", inside = 1800, xp = 1000, coins = 10000 },
+            { map = 36, name = "D", inside = 1800, xp = 1000, coins = 10000 },
+            { map = 36, name = "D", xp = 500, coins = 0 },
+            { map = 43, name = "W", inside = 3600, xp = 9000, coins = 9000 },
+        }
+        local r = Rules.Rollup(runs, 36)
+        assert.equals(3, r.count)
+        assert.equals(2500, r.xpHour)
+        assert.equals(20000, r.coinsHour)
+        assert.equals(2500 / 3, r.xpRun)
+        assert.equals(20000 / 3, r.coinsRun)
+    end)
+end)

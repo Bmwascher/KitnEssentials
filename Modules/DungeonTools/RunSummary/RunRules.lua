@@ -216,3 +216,251 @@ function Rules.PlainCoins(copper)
     if #parts == 0 then return "0c" end
     return table.concat(parts, " ")
 end
+
+---------------------------------------------------------------------------------
+-- Best and records
+---------------------------------------------------------------------------------
+
+function Rules.IsBetter(run, best)
+    if not run or (run.bosses or 0) < 1 then return false end
+    if not best then return true end
+    if run.bosses ~= best.bosses then return run.bosses > (best.bosses or 0) end
+    return run.clear ~= nil and (best.clear == nil or run.clear < best.clear)
+end
+
+function Rules.KillTotals(kills, map, name)
+    local count, best = 0, nil
+    for _, record in pairs(kills or {}) do
+        if record.map == map and record.name == name then
+            count = count + (record.n or 0)
+            if record.best and (not best or record.best < best) then best = record.best end
+        end
+    end
+    return count, best
+end
+
+-- count and best are from before this kill.
+function Rules.KillResult(count, best, took)
+    if count == 0 then return "first" end
+    if took and best and took < best then return "record" end
+    return nil
+end
+
+-- One boss can carry two encounter ids, so rows join by name within a map.
+function Rules.MergeKills(kills, map, keep)
+    local rows, byName = {}, {}
+    for enc, record in pairs(kills or {}) do
+        if record.map == map and record.name then
+            local row = byName[record.name]
+            if not row then
+                row = { enc = enc, name = record.name, n = 0, first = record.first, kills = {} }
+                byName[record.name] = row
+                rows[#rows + 1] = row
+            end
+            row.n = row.n + (record.n or 0)
+            if record.first and (not row.first or record.first < row.first) then row.first = record.first end
+            if record.best and (not row.best or record.best < row.best) then row.best = record.best end
+            for i = 1, #(record.at or {}) do
+                row.kills[#row.kills + 1] = {
+                    at = record.at[i],
+                    took = record.took and record.took[i] or false,
+                    run = record.run and record.run[i],
+                }
+            end
+        end
+    end
+    for _, row in ipairs(rows) do
+        table.sort(row.kills, function(a, b) return a.at > b.at end)
+        for i = #row.kills, keep + 1, -1 do row.kills[i] = nil end
+    end
+    table.sort(rows, function(a, b) return (a.first or 0) < (b.first or 0) end)
+    return rows
+end
+
+function Rules.BetterItem(current, quality, won)
+    quality = quality or 0
+    if not won and quality < Rules.RARE then return false end
+    return not current or quality > current
+end
+
+local LOOT_LINK = "(|c[^|]*|Hitem:%d+.-|h|r)"
+
+function Rules.OwnLootLink(text, lootSelfFormat)
+    if type(text) ~= "string" or type(lootSelfFormat) ~= "string" then return nil end
+    local start = lootSelfFormat:match("^(.-)%%s")
+    if not start or start == "" or text:find(start, 1, true) ~= 1 then return nil end
+    return text:match(LOOT_LINK)
+end
+
+function Rules.LinkQuality(link)
+    if type(link) ~= "string" then return nil end
+    return tonumber(link:match("^|cnIQ(%d)"))
+end
+
+---------------------------------------------------------------------------------
+-- Splits and pace
+---------------------------------------------------------------------------------
+
+function Rules.EncodeSplit(enc, at, pace, took)
+    return enc .. "=" .. at .. "=" .. (pace or "") .. "=" .. (took or "")
+end
+
+function Rules.AppendSplit(text, enc, at, pace, took)
+    local entry = Rules.EncodeSplit(enc, at, pace, took)
+    if text and text ~= "" then return text .. "," .. entry end
+    return entry
+end
+
+function Rules.DecodeSplits(text)
+    local list = {}
+    if type(text) ~= "string" then return list end
+    for entry in text:gmatch("[^,]+") do
+        local enc, at, pace, took = entry:match("^(%d+)=(%d+)=?(%-?%d*)=?(%d*)$")
+        if enc then
+            list[#list + 1] = {
+                enc = tonumber(enc), at = tonumber(at), pace = tonumber(pace), took = tonumber(took),
+            }
+        end
+    end
+    return list
+end
+
+function Rules.NameSplits(list, kills, names)
+    for _, split in ipairs(list) do
+        local record = kills and kills[split.enc]
+        split.name = record and record.name or (names and names[split.enc]) or nil
+    end
+    return list
+end
+
+local function SameBoss(a, b)
+    return a.enc == b.enc or (a.name ~= nil and a.name == b.name)
+end
+
+function Rules.PaceAt(par, enc, name, elapsed)
+    if not par then return nil end
+    for _, split in ipairs(par) do
+        if SameBoss(split, { enc = enc, name = name }) then return elapsed - split.at end
+    end
+    return nil
+end
+
+function Rules.ChoosePar(race, best, teammate, killsDone)
+    if race then return race end
+    if best then return best end
+    if teammate and (killsDone or 0) == 0 then return teammate end
+    return nil
+end
+
+---------------------------------------------------------------------------------
+-- The boss list
+---------------------------------------------------------------------------------
+
+function Rules.LastKnown(journal, par)
+    if journal and #journal > 0 then return journal[#journal] end
+    if par and #par > 0 then return par[#par] end
+    return nil
+end
+
+function Rules.IsFrozen(last, runSplits)
+    if not last or #runSplits == 0 then return false end
+    return SameBoss(runSplits[#runSplits], last)
+end
+
+function Rules.IsCleared(last, runSplits)
+    if not last then return #runSplits > 0 end
+    for _, split in ipairs(runSplits) do
+        if SameBoss(split, last) then return true end
+    end
+    return false
+end
+
+-- Returns the rows and whether a list was known before this run's kills. A row
+-- with no name stays out until its boss dies: the list never says "boss N".
+function Rules.BossRows(journal, par, learned, runSplits)
+    local rows = {}
+    local function find(boss)
+        for _, row in ipairs(rows) do
+            if SameBoss(row, boss) then return row end
+        end
+        return nil
+    end
+    local function add(boss)
+        local row = find(boss)
+        if not row then
+            row = { enc = boss.enc, name = boss.name }
+            rows[#rows + 1] = row
+        end
+        row.name = row.name or boss.name
+        return row
+    end
+    for _, boss in ipairs(journal or {}) do add(boss) end
+    for _, split in ipairs(par or {}) do add(split).par = split.at end
+    for _, boss in ipairs(learned or {}) do add(boss) end
+    local known = #rows > 0
+    for _, split in ipairs(runSplits or {}) do
+        local row = add(split)
+        row.done, row.pace, row.took = split.at, split.pace, split.took
+        row.isNew = par ~= nil and row.par == nil
+    end
+    local named = {}
+    for _, row in ipairs(rows) do
+        if row.name then named[#named + 1] = row end
+    end
+    return named, known
+end
+
+function Rules.CapRows(rows, cap)
+    if #rows <= cap then return rows, 0 end
+    local shown = {}
+    for i = 1, cap do shown[i] = rows[i] end
+    return shown, #rows - cap
+end
+
+---------------------------------------------------------------------------------
+-- Outcome and rollup
+---------------------------------------------------------------------------------
+
+function Rules.Outcome(run, best, cleared)
+    if (run.bosses or 0) == 0 or not cleared then return { kind = "left" } end
+    if not best then return { kind = "first" } end
+    if Rules.IsBetter(run, best) then
+        if run.bosses > (best.bosses or 0) then
+            return { kind = "more", more = run.bosses - (best.bosses or 0) }
+        end
+        return { kind = "faster", gap = (best.clear or 0) - (run.clear or 0) }
+    end
+    if (run.clear or 0) < (best.clear or 0) then return { kind = "cleared" } end
+    return { kind = "slower", gap = (run.clear or 0) - (best.clear or 0) }
+end
+
+function Rules.Rollup(runs, place)
+    local count, inside, xp, coins = 0, 0, 0, 0
+    for _, run in ipairs(runs or {}) do
+        if Rules.PlaceIndex(run.map, run.name) == place then
+            count = count + 1
+            inside = inside + (run.inside or 0)
+            xp = xp + (run.xp or 0)
+            coins = coins + (run.coins or 0)
+        end
+    end
+    local hours = inside / 3600
+    return {
+        count = count,
+        xpHour = hours > 0 and xp / hours or 0,
+        coinsHour = hours > 0 and coins / hours or 0,
+        xpRun = count > 0 and xp / count or 0,
+        coinsRun = count > 0 and coins / count or 0,
+    }
+end
+
+function Rules.Short(n)
+    n = n or 0
+    if n >= 1000 then return string.format("%.1fk", n / 1000) end
+    return tostring(math.floor(n))
+end
+
+function Rules.DropInWindow(dropAt, killAt)
+    if type(dropAt) ~= "number" or type(killAt) ~= "number" then return false end
+    return math.abs(dropAt - killAt) <= Rules.DROP_WINDOW
+end
