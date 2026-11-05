@@ -58,6 +58,7 @@
     <Script file="DungeonTools\RunSummary\RunTimer.lua" />
     <Script file="DungeonTools\RunSummary\RunWindow.lua" />
     <Script file="DungeonTools\RunSummary\RunShare.lua" />
+    <Script file="DungeonTools\RunSummary\RunBoard.lua" />
     <Script file="Combat\StatusTexts\HealerMana.lua" />
     <Script file="Core\CVars\CVars.lua" />
     <Script file="QoL\Automation\Automation.lua" />
