@@ -542,3 +542,209 @@ describe("run summary: lines", function()
         assert.is_nil(Rules.AutoPostChannel("party", false, false, false))
     end)
 end)
+
+describe("run summary: hour count", function()
+    local Rules
+    local NOW = 100000
+
+    before_each(function()
+        Rules = L.loadRunRules()
+    end)
+
+    it("counts entries under an hour old and says when the next frees", function()
+        local list = { { at = NOW - 3599 }, { at = NOW - 3600 }, { at = NOW - 10 } }
+        local count, frees = Rules.HourCount(list, NOW)
+        assert.equals(2, count)
+        assert.equals(1, frees)
+        assert.equals(0, select(2, Rules.HourCount({}, NOW)))
+        Rules.PruneHour(list, NOW)
+        assert.equals(2, #list)
+    end)
+
+    it("resumes only a copy left under an hour ago", function()
+        assert.is_true(Rules.CanResume(NOW - 50, NOW, 3600))
+        assert.is_true(Rules.CanResume(NOW - 3599, NOW, 3600))
+        assert.is_false(Rules.CanResume(NOW - 3600, NOW, 3600))
+        assert.is_false(Rules.CanResume(nil, NOW, 3600))
+        assert.is_false(Rules.CanResume(NOW + 5, NOW, 3600), "the clock moved back")
+    end)
+
+    it("reads the copy from a creature's guid and refuses the rest", function()
+        assert.equals(1234, Rules.CopyFromGUID("Creature-0-3131-36-1234-1732-00001"))
+        assert.equals(55, Rules.CopyFromGUID("Cast-3-3131-36-55-774-00002"))
+        assert.is_nil(Rules.CopyFromGUID("Player-3131-00ABCDEF"))
+        assert.is_nil(Rules.CopyFromGUID("Creature-0-3131-0-1234-1732-00001"), "outdoors")
+        assert.is_nil(Rules.CopyFromGUID("Creature-0-3131-36-0-1732-00001"))
+        assert.is_nil(Rules.CopyFromGUID(nil))
+    end)
+
+    it("takes an hour entry back by time and map", function()
+        local list = { { at = 5, map = 36 }, { at = 6, map = 36 } }
+        assert.is_true(Rules.TakeBackHour(list, 6, 36))
+        assert.equals(1, #list)
+        assert.is_false(Rules.TakeBackHour(list, 6, 36))
+    end)
+
+    it("warns once at 9, and re-arms when the count was below 9 before this entry", function()
+        local cases = {
+            { before = 7, count = 8, noted = nil, warn = false, after = nil },
+            { before = 8, count = 9, noted = nil, warn = true, after = true },
+            { before = 9, count = 10, noted = true, warn = false, after = true },
+            { before = 9, count = 10, noted = nil, warn = true, after = true },
+            { before = 7, count = 8, noted = true, warn = false, after = nil },
+            { before = 8, count = 9, noted = true, warn = true, after = true, why = "aged from 9 to 8, then a new entry" },
+        }
+        for i, c in ipairs(cases) do
+            local warned, after = Rules.HourWarning(c.before, c.count, c.noted)
+            assert.equals(c.warn, warned, "case " .. i)
+            assert.equals(c.after, after, "case " .. i)
+        end
+    end)
+end)
+
+describe("run summary: merging a re-entered copy", function()
+    local Rules
+
+    before_each(function()
+        Rules = L.loadRunRules()
+    end)
+
+    local function earlier()
+        return {
+            id = 7, entered = 1000, clockAt = 1100, clockSkipped = 20, skipped = 30, left = 2000, inside = 900,
+            bosses = 2, wipes = 0, clear = 800, splits = "10=300==,11=800==", xp = 100, coins = 5,
+            deaths = { you = 1 }, rep = { A = 1 }, team = { Ann = "MAGE" }, drops = {}, killTimes = { [11] = 1900 },
+            item = "old", itemQuality = 3,
+        }
+    end
+
+    it("keeps the new visit's gaps on both clocks, and carries a kill onto the merged clock", function()
+        local run = earlier()
+        local open = {
+            id = 8, entered = 2100, clockAt = 2150, skipped = 15, plainSkipped = 15, clockSkipped = 15,
+            bosses = 1, wipes = 1, clear = 100, splits = "12=100==70", xp = 50, coins = 7,
+            deaths = { you = 1, Bo = 2 }, rep = { A = 2 }, team = { Bo = "PRIEST" }, drops = { [12] = "d" },
+            killTimes = { [12] = 2265 }, item = "new", itemQuality = 4, lastXP = 9, lastMax = 10,
+        }
+        local kills = { [12] = { name = "Cookie" } }
+        Rules.MergeRun(run, open, kills, { { enc = 12, name = "Cookie", at = 1000 } })
+        assert.equals(145, run.skipped)
+        assert.equals(135, run.clockSkipped)
+        assert.equals(1030, Rules.ClearTime(run, 2265))
+        assert.equals(1120, Rules.InsideTime(run, 2265))
+        assert.equals(1030, run.clear)
+        assert.equals(3, run.bosses)
+        assert.equals(1, run.wipes)
+        local list = Rules.DecodeSplits(run.splits)
+        assert.equals(3, #list)
+        assert.equals(1030, list[3].at)
+        assert.equals(30, list[3].pace)
+        assert.equals(70, list[3].took)
+        assert.equals(30, run.pace)
+        assert.equals(150, run.xp)
+        assert.equals(12, run.coins)
+        assert.same({ you = 2, Bo = 2 }, run.deaths)
+        assert.same({ A = 3 }, run.rep)
+        assert.equals("PRIEST", run.team.Bo)
+        assert.equals("d", run.drops[12])
+        assert.equals(2265, run.killTimes[12])
+        assert.equals("new", run.item)
+        assert.equals(9, run.lastXP)
+        assert.is_nil(run.left)
+        assert.is_nil(run.inside)
+    end)
+
+    it("takes a reload before the new visit's first pull off the merged clock", function()
+        local run = earlier()
+        run.clockSkipped = 0
+        local open = {
+            id = 8, entered = 2100, clockAt = 2150, skipped = 10, plainSkipped = 10,
+            bosses = 1, wipes = 0, clear = 50, splits = "12=50==", deaths = {}, rep = {}, team = {}, drops = {},
+        }
+        Rules.MergeRun(run, open, {}, nil)
+        assert.equals(110, run.clockSkipped)
+        assert.equals(990, run.clear)
+        assert.equals(990, Rules.ClearTime(run, 2200))
+    end)
+
+    it("keeps a ghost's time on the merged clear clock", function()
+        local run = earlier()
+        run.clockSkipped = 0
+        local open = {
+            id = 8, entered = 2100, clockAt = 2150, skipped = 40, bosses = 0, wipes = 0,
+            deaths = {}, rep = {}, team = {}, drops = {},
+        }
+        Rules.MergeRun(run, open, {}, nil)
+        assert.equals(100, run.clockSkipped)
+        assert.equals(170, run.skipped)
+    end)
+
+    it("starts the clock from the new visit when the earlier one never fought", function()
+        local run = { id = 7, entered = 1000, left = 2000, inside = 900, bosses = 0, wipes = 0, deaths = {}, rep = {}, team = {}, drops = {} }
+        local open = {
+            id = 8, entered = 2100, clockAt = 2150, skipped = 5, plainSkipped = 5, clockSkipped = 5,
+            bosses = 1, wipes = 0, clear = 50, splits = "12=50==", deaths = {}, rep = {}, team = {}, drops = {},
+        }
+        Rules.MergeRun(run, open, {}, nil)
+        assert.equals(2150, run.clockAt)
+        assert.equals(5, run.clockSkipped)
+        assert.equals(50, run.clear)
+        assert.equals(50, Rules.ClearTime(run, 2205))
+    end)
+
+    it("keeps the higher quality item, and the first on a tie", function()
+        local run = earlier()
+        local open = { id = 8, entered = 2100, bosses = 0, wipes = 0, deaths = {}, rep = {}, team = {}, drops = {}, item = "tie", itemQuality = 3 }
+        Rules.MergeRun(run, open, {}, nil)
+        assert.equals("old", run.item)
+    end)
+
+    it("points a kill at the merged run", function()
+        local kills = { [12] = { run = { 7, 8, 8 } }, [13] = {} }
+        Rules.RemapKillRuns(kills, 8, 7)
+        assert.same({ 7, 7, 7 }, kills[12].run)
+    end)
+end)
+
+describe("run summary: one death once", function()
+    local Rules
+
+    before_each(function()
+        Rules = L.loadRunRules()
+    end)
+
+    local function sample(name, dead, extra)
+        local s = { name = name, dead = dead }
+        for k, v in pairs(extra or {}) do s[k] = v end
+        return s
+    end
+
+    it("counts a death once, again only after a scan saw the member alive", function()
+        local flags = {}
+        assert.same({ "A" }, (Rules.ApplyDeathScan(flags, { sample("A", true) })))
+        assert.same({}, (Rules.ApplyDeathScan(flags, { sample("A", true) })), "still dead")
+        assert.same({}, (Rules.ApplyDeathScan(flags, { sample("A", false) })))
+        assert.same({ "A" }, (Rules.ApplyDeathScan(flags, { sample("A", true) })))
+    end)
+
+    it("never counts a feign", function()
+        local flags = {}
+        assert.same({}, (Rules.ApplyDeathScan(flags, { sample("A", true, { feign = true }) })))
+        assert.is_nil(flags.A)
+    end)
+
+    it("counts nobody on a secret read and asks for the fallback", function()
+        local flags = {}
+        local deaths, fallback = Rules.ApplyDeathScan(flags, { sample("A", true), sample("B", nil, { secret = true }) })
+        assert.same({}, deaths)
+        assert.is_true(fallback)
+        assert.is_nil(flags.A)
+    end)
+
+    it("seeds flags with no count", function()
+        local flags = {}
+        assert.same({}, (Rules.ApplyDeathScan(flags, { sample("A", true) }, true)))
+        assert.is_true(flags.A)
+        assert.same({}, (Rules.ApplyDeathScan(flags, { sample("A", true) })))
+    end)
+end)

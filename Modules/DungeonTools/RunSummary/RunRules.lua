@@ -718,3 +718,160 @@ function Rules.AutoPostChannel(kind, inRaid, inInstanceGroup, inGroup)
     if kind ~= "party" or inRaid then return nil end
     return Rules.PostChannel(false, inInstanceGroup, inGroup)
 end
+
+---------------------------------------------------------------------------------
+-- Hour count
+---------------------------------------------------------------------------------
+
+-- Time since leaving is the only bound: it keeps a recycled zone uid from matching, and
+-- a long run that left for a repair is still the same copy.
+function Rules.CanResume(left, now, hour)
+    if type(left) ~= "number" then return false end
+    local away = now - left
+    return away >= 0 and away < hour
+end
+
+local COPY_KINDS = { Creature = true, Pet = true, GameObject = true, Vehicle = true, Cast = true }
+
+-- type-0-server-instanceID-zoneUID-id-spawn: the zone uid names the copy, and
+-- an instance id of 0 means outdoors.
+function Rules.CopyFromGUID(guid)
+    if type(guid) ~= "string" then return nil end
+    local kind, instance, zone = guid:match("^(%a+)%-[^%-]*%-[^%-]*%-([^%-]*)%-([^%-]*)%-")
+    if not kind or not COPY_KINDS[kind] then return nil end
+    instance, zone = tonumber(instance), tonumber(zone)
+    if not instance or instance == 0 or not zone or zone == 0 then return nil end
+    return zone
+end
+
+function Rules.HourCount(list, now)
+    local count, oldest = 0, nil
+    for _, entry in ipairs(list or {}) do
+        if type(entry.at) == "number" and now - entry.at < Rules.HOUR then
+            count = count + 1
+            if not oldest or entry.at < oldest then oldest = entry.at end
+        end
+    end
+    local frees = oldest and (oldest + Rules.HOUR - now) or 0
+    return count, frees
+end
+
+function Rules.PruneHour(list, now)
+    for i = #list, 1, -1 do
+        if type(list[i].at) ~= "number" or now - list[i].at >= Rules.HOUR then table.remove(list, i) end
+    end
+end
+
+function Rules.TakeBackHour(list, at, map)
+    for i = #list, 1, -1 do
+        if list[i].at == at and list[i].map == map then
+            table.remove(list, i)
+            return true
+        end
+    end
+    return false
+end
+
+-- before and count are the entries without and with the new one. The flag is only
+-- read at an entry, so an age-out or a take-back since the last one re-arms it here.
+-- Returns whether to print and the new noted state.
+function Rules.HourWarning(before, count, noted)
+    if before < Rules.HOUR_WARN_AT then noted = nil end
+    if count < Rules.HOUR_WARN_AT then return false, nil end
+    if noted then return false, true end
+    return true, true
+end
+
+---------------------------------------------------------------------------------
+-- Merging a re-entered copy
+---------------------------------------------------------------------------------
+
+local function AddCounts(into, from)
+    for key, value in pairs(from or {}) do
+        into[key] = (into[key] or 0) + value
+    end
+end
+
+-- Folds a visit into the earlier run of the same copy. Both clocks keep every gap,
+-- and a kill's elapsed and pace move onto the merged clock. parList is the earlier
+-- run's par with its names; that par stays.
+function Rules.MergeRun(run, open, kills, parList)
+    local gap = (open.entered or 0) - (run.left or open.entered or 0)
+    if gap < 0 then gap = 0 end
+    local plain, openClockSkip = open.plainSkipped or 0, open.clockSkipped or 0
+    local offset = 0
+    run.skipped = (run.skipped or 0) + gap + (open.skipped or 0)
+    run.plainSkipped = (run.plainSkipped or 0) + gap + plain
+    if run.clockAt then
+        local oldSkip = run.clockSkipped or 0
+        if open.clockAt then
+            -- A plain gap before the new visit's first pull is on neither of its clocks.
+            offset = open.clockAt - run.clockAt - oldSkip - gap - (plain - openClockSkip)
+        end
+        run.clockSkipped = oldSkip + gap + plain
+    elseif open.clockAt then
+        run.clockAt = open.clockAt
+        run.clockSkipped = openClockSkip
+    end
+    for _, split in ipairs(Rules.NameSplits(Rules.DecodeSplits(open.splits), kills, nil)) do
+        local at = split.at + offset
+        local pace = Rules.PaceAt(parList, split.enc, split.name, at)
+        run.splits = Rules.AppendSplit(run.splits, split.enc, at, pace, split.took)
+        run.clear = at
+        if pace then run.pace = pace end
+    end
+    run.bosses = (run.bosses or 0) + (open.bosses or 0)
+    run.wipes = (run.wipes or 0) + (open.wipes or 0)
+    run.xp = (run.xp or 0) + (open.xp or 0)
+    run.coins = (run.coins or 0) + (open.coins or 0)
+    AddCounts(run.deaths, open.deaths)
+    AddCounts(run.rep, open.rep)
+    for member, class in pairs(open.team or {}) do run.team[member] = class end
+    for enc, text in pairs(open.drops or {}) do run.drops[enc] = text end
+    for enc, at in pairs(open.killTimes or {}) do
+        run.killTimes = run.killTimes or {}
+        run.killTimes[enc] = at
+    end
+    if open.item and (not run.item or (open.itemQuality or 0) > (run.itemQuality or 0)) then
+        run.item, run.itemQuality = open.item, open.itemQuality
+    end
+    run.deathFallback = run.deathFallback or open.deathFallback
+    run.teamSecret = run.teamSecret or open.teamSecret
+    run.lastXP, run.lastMax = open.lastXP, open.lastMax
+    run.seen, run.seenGhost = open.seen, open.seenGhost
+    run.levelEnd = open.levelEnd
+    run.left, run.inside = nil, nil
+end
+
+function Rules.RemapKillRuns(kills, from, to)
+    for _, record in pairs(kills or {}) do
+        for i, id in ipairs(record.run or {}) do
+            if id == from then record.run[i] = to end
+        end
+    end
+end
+
+---------------------------------------------------------------------------------
+-- Group deaths
+---------------------------------------------------------------------------------
+
+-- samples: { name, dead, feign, secret }. A secret read counts nobody, because a
+-- wrong name on a posted line is worse than a missing one. Returns the names
+-- newly dead and whether the run falls back to your own deaths.
+function Rules.ApplyDeathScan(flags, samples, seedOnly)
+    local deaths = {}
+    for _, s in ipairs(samples) do
+        if s.secret then return deaths, true end
+    end
+    for _, s in ipairs(samples) do
+        if s.dead and not s.feign then
+            if not flags[s.name] then
+                flags[s.name] = true
+                if not seedOnly then deaths[#deaths + 1] = s.name end
+            end
+        else
+            flags[s.name] = nil
+        end
+    end
+    return deaths, false
+end
