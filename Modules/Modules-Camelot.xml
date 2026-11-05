@@ -82,6 +82,7 @@
     <Script file="QoL\WaypointPin\Waypoint.lua" />
     <Script file="QoL\WaypointPin\WaypointPinViews.lua" />
     <Script file="QoL\WaypointPin\WaypointPinLinks.lua" />
+    <Script file="QoL\WaypointPin\WaypointPin.lua" />
     <Script file="Skinning\SkinAPI.lua" />
     <Script file="Skinning\DarkTheme\EUIWindows.lua" />
     <Script file="Skinning\DarkTheme\Dialogs.lua" />

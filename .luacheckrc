@@ -248,6 +248,7 @@ read_globals = {
     -- Map / Waypoint
     "C_Map",
     "C_SuperTrack",
+    "C_Navigation",
     "C_Texture",
     "UiMapPoint",
     "EventRegistry",
