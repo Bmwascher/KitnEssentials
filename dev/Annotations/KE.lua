@@ -214,6 +214,7 @@ function KE_Context:UnsubscribeSpec(key) end
 ---@field FramePool KE.FramePool
 ---@field CCTrackerRules table
 ---@field CC_TRACKER_SEEDS table
+---@field RunRules table
 ---@field PartyStopsRules table
 ---@field PartyStopsData table
 ---@field PlateSlots table

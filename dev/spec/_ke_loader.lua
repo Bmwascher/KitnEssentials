@@ -3336,6 +3336,12 @@ function L.loadCCTrackerRules()
     return KE.CCTrackerRules, KE.CC_TRACKER_SEEDS
 end
 
+-- Modules/DungeonTools/RunSummary/RunRules.lua. Pure logic: nothing to stub.
+function L.loadRunRules()
+    local KE = helpers.loadModule("Modules/DungeonTools/RunSummary/RunRules.lua", {})
+    return KE.RunRules
+end
+
 -- Modules/DungeonTools/KicksCasts/PartyStopsRules.lua on the shared inspector's
 -- rules, whose coverage test it calls. Pure logic: nothing to stub.
 function L.loadPartyStopsRules()
