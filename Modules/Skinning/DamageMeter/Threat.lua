@@ -134,3 +134,60 @@ function DM.ThreatPickMob(attackable, friendly)
     end
     return nil
 end
+
+local SAMPLE_CLASSES = {
+    { "WARRIOR", "Warrior" }, { "ROGUE", "Rogue" }, { "MAGE", "Mage" },
+    { "PRIEST", "Priest" }, { "HUNTER", "Hunter" }, { "WARLOCK", "Warlock" },
+    { "DRUID", "Druid" }, { "PALADIN", "Paladin" }, { "SHAMAN", "Shaman" },
+}
+local SAMPLE_PCTS = { 100, 97, 91, 84, 72, 60, 48, 36, 24 }
+local SAMPLE_COUNT = 40
+local SAMPLE_TOP_RAW = 12000
+local SAMPLE_PULL_RAW = 11000
+local sampleLists = {}
+
+local function BuildSampleRows(layout)
+    local rows = {}
+    for i = 1, SAMPLE_COUNT do
+        local class = SAMPLE_CLASSES[(i - 1) % #SAMPLE_CLASSES + 1]
+        local pct = SAMPLE_PCTS[i] or math.max(2, 24 - (i - 9))
+        local raw = math_floor(SAMPLE_TOP_RAW * pct / 100)
+        local isHolder = i == 1
+        local label = isHolder and "TANK" or nil
+        rows[i] = {
+            name = class[2], classFilename = class[1], isSample = true, isLocalPlayer = false,
+            holder = isHolder, scaled = pct, raw = raw, order = i,
+            fillAmount = layout == PULL_ROW and raw or pct,
+            threatText = DM.ThreatRowText(layout, isHolder, label, pct, DM.FormatBarValue(raw, nil, "Amount"), false),
+            threatBlock = DM.ThreatDress(layout, isHolder, label, pct, true),
+        }
+    end
+    if layout == PULL_ROW then
+        rows[#rows + 1] = {
+            name = "Pull Aggro", classFilename = "", isSample = true, isLocalPlayer = false,
+            holder = false, scaled = 100, raw = SAMPLE_PULL_RAW, order = 0,
+            fillAmount = SAMPLE_PULL_RAW, threatPull = true,
+            threatText = DM.ThreatRowText(layout, false, nil, 100, DM.FormatBarValue(SAMPLE_PULL_RAW, nil, "Amount"), true),
+        }
+    end
+    DM.ThreatSort(rows, layout)
+    local rank = 0
+    for i = 1, #rows do
+        if not rows[i].threatPull then
+            rank = rank + 1
+            rows[i].threatRank = rank
+        end
+    end
+    return rows
+end
+
+-- Returns the list and the maximum its rows fill against.
+function DM.ThreatSampleRows(layout)
+    if layout ~= PULL_ROW then layout = EDGE end
+    local rows = sampleLists[layout]
+    if not rows then
+        rows = BuildSampleRows(layout)
+        sampleLists[layout] = rows
+    end
+    return rows, layout == PULL_ROW and rows[1].raw or 100
+end
