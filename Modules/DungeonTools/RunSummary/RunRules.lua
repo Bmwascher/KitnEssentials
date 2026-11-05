@@ -464,3 +464,257 @@ function Rules.DropInWindow(dropAt, killAt)
     if type(dropAt) ~= "number" or type(killAt) ~= "number" then return false end
     return math.abs(dropAt - killAt) <= Rules.DROP_WINDOW
 end
+
+---------------------------------------------------------------------------------
+-- Lines
+---------------------------------------------------------------------------------
+
+local function BossWord(n)
+    return n == 1 and " more boss" or " more bosses"
+end
+
+function Rules.Headline(outcome, place, run, db, posted)
+    local kind = outcome.kind
+    if kind == "left" then
+        if db.LeaveTime then return place .. ", left after " .. Rules.FormatTime(run.inside) .. "." end
+        return place .. ", left early."
+    end
+    local head = place .. " cleared"
+    if db.LeaveTime then head = head .. " in " .. Rules.FormatTime(run.clear) end
+    if db.LeaveBest then
+        if kind == "faster" then return head .. ", new best by " .. Rules.FormatTime(outcome.gap) .. "!" end
+        if kind == "more" then return head .. ", new best with " .. outcome.more .. BossWord(outcome.more) .. "!" end
+        if kind == "first" then return head .. (posted and ", first time here." or ", your first time here.") end
+        if kind == "slower" and not posted then return head .. ", " .. Rules.FormatTime(outcome.gap) .. " off your best." end
+    end
+    return head .. "."
+end
+
+-- race, when set, is { who = name, clear = seconds }.
+function Rules.ResultText(outcome, clear, race)
+    local text
+    if outcome.kind == "faster" then
+        text = "New best by " .. Rules.FormatTime(outcome.gap)
+    elseif outcome.kind == "more" then
+        text = "New best with " .. outcome.more .. BossWord(outcome.more)
+    elseif outcome.kind == "first" then
+        text = "Cleared, your first time here"
+    elseif outcome.kind == "slower" then
+        text = "Cleared, " .. Rules.FormatTime(outcome.gap) .. " off your best"
+    else
+        text = "Cleared"
+    end
+    if race and race.clear then
+        if outcome.kind == "first" then
+            text = text .. ". " .. race.who .. "'s best was " .. Rules.FormatTime(race.clear)
+        elseif race.clear < clear then
+            text = text .. ". " .. race.who .. " still leads by " .. Rules.FormatTime(clear - race.clear)
+        end
+    end
+    return text
+end
+
+local DEATHS_HEAD = "deaths: "
+
+function Rules.DeathsText(run, posted, ownName)
+    local deaths = run.deaths or {}
+    if run.deathFallback then
+        local own = deaths.you or 0
+        local who = posted and ownName or (not posted and "you") or nil
+        if own == 0 or not who then return nil end
+        return own == 1 and (who .. " died once") or (who .. " died " .. own .. " times")
+    end
+    local list = {}
+    local leftOut = false
+    for name, count in pairs(deaths) do
+        local isYou = name == "you"
+        -- A post never says you, so an own name that reads secret leaves your row out.
+        if isYou and posted and not ownName then
+            leftOut = true
+        else
+            list[#list + 1] = { label = (isYou and posted and ownName) or name, count = count, you = isYou and not posted }
+        end
+    end
+    if #list == 0 then return not leftOut and "no deaths" or nil end
+    table.sort(list, function(a, b)
+        if a.count ~= b.count then return a.count > b.count end
+        if a.you ~= b.you then return a.you end
+        return a.label < b.label
+    end)
+    local parts = {}
+    for i, entry in ipairs(list) do parts[i] = entry.label .. " " .. entry.count end
+    return DEATHS_HEAD .. table.concat(parts, ", ")
+end
+
+local function RepText(rep)
+    local parts = {}
+    for faction, amount in pairs(rep or {}) do
+        if amount > 0 then parts[#parts + 1] = faction .. " +" .. Rules.Commas(amount) end
+    end
+    if #parts == 0 then return nil end
+    table.sort(parts)
+    return table.concat(parts, ", ")
+end
+
+-- opts: posted, ownName, total (a journal's boss count), coinText (shown coins).
+function Rules.Facts(run, db, opts)
+    local facts = {}
+    local function add(text)
+        if text then facts[#facts + 1] = text end
+    end
+    local bosses = run.bosses or 0
+    if db.LeaveBosses and bosses > 0 then
+        if opts.total then
+            add(bosses .. " of " .. opts.total)
+        else
+            add(bosses == 1 and "1 boss" or (bosses .. " bosses"))
+        end
+    end
+    local wipes = run.wipes or 0
+    if db.LeaveWipes and wipes > 0 then add(wipes == 1 and "1 wipe" or (wipes .. " wipes")) end
+    if db.LeaveDeaths then add(Rules.DeathsText(run, opts.posted, opts.ownName)) end
+    if db.LeaveXP and (run.xp or 0) > 0 then add(Rules.Commas(run.xp) .. " XP") end
+    if db.LeaveLevel and run.levelEnd and run.level and run.levelEnd > run.level then
+        add("level " .. run.levelEnd)
+    end
+    if db.LeaveCoins and (run.coins or 0) > 0 then
+        add(opts.posted and Rules.PlainCoins(run.coins) or (opts.coinText or Rules.PlainCoins(run.coins)))
+    end
+    if not opts.posted then
+        if db.LeaveRep then add(RepText(run.rep)) end
+        if db.LeaveRunsToLevel and (run.xp or 0) > 0 and (run.lastMax or 0) > (run.lastXP or 0) then
+            local more = math.ceil((run.lastMax - run.lastXP) / run.xp)
+            if more > 0 then add("about " .. more .. " more to the next level") end
+        end
+    end
+    if db.LeaveItem then add(run.item) end
+    return facts
+end
+
+function Rules.CardHead(outcome, name, run)
+    local clear = Rules.FormatTime(run.clear)
+    local kind = outcome.kind
+    if kind == "faster" then return name .. ", " .. clear .. ", new best by " .. Rules.FormatTime(outcome.gap) end
+    if kind == "more" then
+        return name .. ", " .. clear .. ", new best with " .. outcome.more .. (outcome.more == 1 and " more boss" or " more bosses")
+    end
+    if kind == "first" then return name .. ", " .. clear .. ", your first time here" end
+    if kind == "slower" then return name .. ", " .. clear .. ", " .. Rules.FormatTime(outcome.gap) .. " off your best" end
+    if kind == "cleared" then return name .. ", " .. clear end
+    return name .. ", left after " .. Rules.FormatTime(run.inside)
+end
+
+function Rules.CardSub(run, when)
+    local parts = { when }
+    if run.level then
+        local rose = run.levelEnd and run.levelEnd > run.level
+        parts[#parts + 1] = "Level " .. run.level .. (rose and (" to " .. run.levelEnd) or "")
+    end
+    parts[#parts + 1] = "Inside " .. Rules.FormatTime(run.inside)
+    if run.number then parts[#parts + 1] = "Run " .. run.number .. " here" end
+    return table.concat(parts, ". ") .. "."
+end
+
+local function HourRate(run)
+    local inside = run.inside or 0
+    if inside <= 0 then return nil end
+    local parts = {}
+    local xp = (run.xp or 0) / inside * 3600
+    if xp > 0 then parts[#parts + 1] = Rules.Short(xp) .. " XP" end
+    local coins = (run.coins or 0) / inside * 3600
+    if coins >= 10000 then
+        parts[#parts + 1] = Rules.PlainCoins(math.floor(coins / 10000 + 0.5) * 10000)
+    elseif coins >= 100 then
+        parts[#parts + 1] = Rules.PlainCoins(math.floor(coins / 100) * 100)
+    end
+    if #parts == 0 then return nil end
+    return table.concat(parts, " and ") .. " per hour"
+end
+
+-- item is left out by the caller when the card's drops already list it.
+function Rules.CardRest(run, coinText, item)
+    local parts = {}
+    local function add(text)
+        if text then parts[#parts + 1] = text end
+    end
+    local wipes = run.wipes or 0
+    local wipeText = wipes == 1 and "1 wipe" or (wipes .. " wipes")
+    local deaths = Rules.DeathsText(run, false)
+    if deaths == "no deaths" then
+        add("No deaths, " .. (wipes == 0 and "no wipes" or wipeText))
+    else
+        if wipes > 0 then add(wipeText) end
+        if deaths then add(deaths:sub(1, 1):upper() .. deaths:sub(2)) end
+    end
+    if (run.xp or 0) > 0 then add(Rules.Commas(run.xp) .. " XP") end
+    if (run.coins or 0) > 0 then add(coinText or Rules.PlainCoins(run.coins)) end
+    add(HourRate(run))
+    add(RepText(run.rep))
+    add(item)
+    if #parts == 0 then return "" end
+    return table.concat(parts, ". ") .. "."
+end
+
+local POST_MESSAGES = 2
+
+local function PackLines(headline, facts, limit)
+    local lines = {}
+    local current, hasFact = headline, false
+    for _, fact in ipairs(facts) do
+        local joined = current .. (hasFact and ", " or " ") .. fact
+        if #joined + 1 > limit then
+            lines[#lines + 1] = current .. (hasFact and "." or "")
+            current, hasFact = fact, true
+        else
+            current, hasFact = joined, true
+        end
+    end
+    lines[#lines + 1] = current .. (hasFact and "." or "")
+    return lines
+end
+
+local function PostFits(lines, limit)
+    if #lines > POST_MESSAGES then return false end
+    for _, line in ipairs(lines) do
+        if #line > limit then return false end
+    end
+    return true
+end
+
+-- Only the deaths fact has no upper length; the others cannot fill two messages.
+-- It lists the most deaths first, so a big wipe loses the names with the fewest.
+function Rules.PostLines(headline, facts, limit)
+    local lines = PackLines(headline, facts, limit)
+    if PostFits(lines, limit) then return lines end
+    local short, at = {}, nil
+    for i, fact in ipairs(facts) do
+        short[i] = fact
+        if fact:sub(1, #DEATHS_HEAD) == DEATHS_HEAD then at = i end
+    end
+    if not at then return lines end
+    local names = {}
+    for name in (facts[at]:sub(#DEATHS_HEAD + 1) .. ", "):gmatch("(.-), ") do
+        names[#names + 1] = name
+    end
+    for keep = #names - 1, 0, -1 do
+        local parts = {}
+        for i = 1, keep do parts[i] = names[i] end
+        parts[keep + 1] = "+" .. (#names - keep) .. " more"
+        short[at] = DEATHS_HEAD .. table.concat(parts, ", ")
+        lines = PackLines(headline, short, limit)
+        if PostFits(lines, limit) then return lines end
+    end
+    return lines
+end
+
+function Rules.PostChannel(inRaid, inInstanceGroup, inGroup)
+    if inRaid then return "RAID" end
+    if inInstanceGroup then return "INSTANCE_CHAT" end
+    if inGroup then return "PARTY" end
+    return nil
+end
+
+function Rules.AutoPostChannel(kind, inRaid, inInstanceGroup, inGroup)
+    if kind ~= "party" or inRaid then return nil end
+    return Rules.PostChannel(false, inInstanceGroup, inGroup)
+end

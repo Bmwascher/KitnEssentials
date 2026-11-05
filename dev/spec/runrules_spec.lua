@@ -372,3 +372,173 @@ describe("run summary: pace, par and the boss list", function()
         assert.equals(20000 / 3, r.coinsRun)
     end)
 end)
+
+describe("run summary: lines", function()
+    local Rules
+    local ALL = {
+        LeaveTime = true, LeaveBest = true, LeaveBosses = true, LeaveWipes = true, LeaveDeaths = true,
+        LeaveXP = true, LeaveLevel = true, LeaveCoins = true, LeaveItem = true, LeaveRep = true,
+        LeaveRunsToLevel = true,
+    }
+
+    before_each(function()
+        Rules = L.loadRunRules()
+    end)
+
+    it("writes each headline, and the posted form", function()
+        local run = { clear = 1872, inside = 1385 }
+        local cases = {
+            { o = { kind = "faster", gap = 130 }, shown = "D cleared in 31:12, new best by 2:10!", posted = "D cleared in 31:12, new best by 2:10!" },
+            { o = { kind = "more", more = 1 }, shown = "D cleared in 31:12, new best with 1 more boss!", posted = "D cleared in 31:12, new best with 1 more boss!" },
+            { o = { kind = "more", more = 2 }, shown = "D cleared in 31:12, new best with 2 more bosses!", posted = "D cleared in 31:12, new best with 2 more bosses!" },
+            { o = { kind = "first" }, shown = "D cleared in 31:12, your first time here.", posted = "D cleared in 31:12, first time here." },
+            { o = { kind = "slower", gap = 166 }, shown = "D cleared in 31:12, 2:46 off your best.", posted = "D cleared in 31:12." },
+            { o = { kind = "cleared" }, shown = "D cleared in 31:12.", posted = "D cleared in 31:12." },
+            { o = { kind = "left" }, shown = "D, left after 23:05.", posted = "D, left after 23:05." },
+        }
+        for _, c in ipairs(cases) do
+            assert.equals(c.shown, Rules.Headline(c.o, "D", run, ALL, false))
+            assert.equals(c.posted, Rules.Headline(c.o, "D", run, ALL, true))
+        end
+    end)
+
+    it("drops the time and the gap when their settings are off", function()
+        local run = { clear = 1872, inside = 1385 }
+        assert.equals("D cleared.", Rules.Headline({ kind = "faster", gap = 130 }, "D", run, {}, false))
+        assert.equals("D, left early.", Rules.Headline({ kind = "left" }, "D", run, {}, false))
+    end)
+
+    it("writes the timer's result", function()
+        assert.equals("New best by 2:10", Rules.ResultText({ kind = "faster", gap = 130 }, 1872))
+        assert.equals("Cleared, 6:18 off your best", Rules.ResultText({ kind = "slower", gap = 378 }, 2380))
+        assert.equals("New best by 2:10. Ashlin still leads by 2:32",
+            Rules.ResultText({ kind = "faster", gap = 130 }, 1872, { who = "Ashlin", clear = 1720 }))
+        assert.equals("Cleared, your first time here. Ashlin's best was 28:40",
+            Rules.ResultText({ kind = "first" }, 1872, { who = "Ashlin", clear = 1720 }))
+    end)
+
+    it("writes deaths by name, own name when posted, and the fallback", function()
+        local deaths = { Ashlin = 3, you = 2, Morrow = 2 }
+        assert.equals("deaths: Ashlin 3, you 2, Morrow 2", Rules.DeathsText({ deaths = deaths }, false))
+        assert.equals("deaths: Ashlin 3, Kitnwar 2, Morrow 2", Rules.DeathsText({ deaths = deaths }, true, "Kitnwar"))
+        assert.equals("no deaths", Rules.DeathsText({ deaths = {} }, false))
+        assert.equals("you died once", Rules.DeathsText({ deaths = { you = 1 }, deathFallback = true }, false))
+        assert.equals("you died 2 times", Rules.DeathsText({ deaths = { you = 2 }, deathFallback = true }, false))
+        assert.is_nil(Rules.DeathsText({ deaths = {}, deathFallback = true }, false), "the fallback cannot claim nobody died")
+        assert.equals("Kitnwar died once", Rules.DeathsText({ deaths = { you = 1 }, deathFallback = true }, true, "Kitnwar"))
+        assert.equals("Kitnwar died 2 times", Rules.DeathsText({ deaths = { you = 2 }, deathFallback = true }, true, "Kitnwar"))
+        assert.is_nil(Rules.DeathsText({ deaths = {}, deathFallback = true }, true, "Kitnwar"))
+        assert.is_nil(Rules.DeathsText({ deaths = { you = 1 }, deathFallback = true }, true, nil), "a post never says you")
+        assert.equals("deaths: Dunni Rat 2, Ashlin 1", Rules.DeathsText({ deaths = { ["Dunni Rat"] = 2, you = 1, Ashlin = 1 } }, true, nil),
+            "an own name that reads secret leaves your own row out of a post")
+        assert.is_nil(Rules.DeathsText({ deaths = { you = 1 } }, true, nil), "and never claims nobody died")
+        assert.equals("deaths: Dunni Rat 2, Kitnwar Skywolf 1", Rules.DeathsText({ deaths = { ["Dunni Rat"] = 2, you = 1 } }, true, "Kitnwar Skywolf"))
+    end)
+
+    it("drops facts with nothing to report, and posts no reputation", function()
+        local empty = { bosses = 0, wipes = 0, deaths = {}, xp = 0, coins = 0, level = 19, levelEnd = 19 }
+        assert.same({ "no deaths" }, Rules.Facts(empty, ALL, {}))
+        local full = {
+            bosses = 7, wipes = 1, deaths = { you = 1 }, xp = 8412, coins = 142000, level = 18, levelEnd = 19,
+            rep = { Dawn = 1250 }, item = "ITEM", lastXP = 100, lastMax = 8512,
+        }
+        assert.same({ "7 bosses", "1 wipe", "deaths: you 1", "8,412 XP", "level 19", "COINS", "Dawn +1,250",
+            "about 1 more to the next level", "ITEM" }, Rules.Facts(full, ALL, { coinText = "COINS" }))
+        assert.same({ "7 of 8", "1 wipe", "deaths: K 1", "8,412 XP", "level 19", "14g 20s", "ITEM" },
+            Rules.Facts(full, ALL, { posted = true, ownName = "K", total = 8, coinText = "COINS" }))
+    end)
+
+    it("writes the run card's head", function()
+        local run = { clear = 1872, inside = 2320 }
+        local cases = {
+            { o = { kind = "faster", gap = 130 }, want = "D, 31:12, new best by 2:10" },
+            { o = { kind = "more", more = 1 }, want = "D, 31:12, new best with 1 more boss" },
+            { o = { kind = "more", more = 2 }, want = "D, 31:12, new best with 2 more bosses" },
+            { o = { kind = "first" }, want = "D, 31:12, your first time here" },
+            { o = { kind = "slower", gap = 90 }, want = "D, 31:12, 1:30 off your best" },
+            { o = { kind = "cleared" }, want = "D, 31:12" },
+            { o = { kind = "left" }, want = "D, left after 38:40" },
+        }
+        for _, c in ipairs(cases) do
+            assert.equals(c.want, Rules.CardHead(c.o, "D", run))
+        end
+    end)
+
+    it("writes the run card's sub line, dropping what it does not know", function()
+        local when = "Nov 4, 20:28"
+        assert.equals("Nov 4, 20:28. Level 18 to 19. Inside 38:40. Run 10 here.",
+            Rules.CardSub({ level = 18, levelEnd = 19, inside = 2320, number = 10 }, when))
+        assert.equals("Nov 4, 20:28. Level 18. Inside 29:02. Run 6 here.",
+            Rules.CardSub({ level = 18, levelEnd = 18, inside = 1742, number = 6 }, when))
+        assert.equals("Nov 4, 20:28. Inside 0:00.", Rules.CardSub({}, when))
+    end)
+
+    it("writes the run card's rest", function()
+        assert.equals("No deaths, no wipes. 8,412 XP. 14g 20s. 13.1k XP and 22g per hour.",
+            Rules.CardRest({ deaths = {}, wipes = 0, xp = 8412, coins = 142000, inside = 2320 }, "14g 20s"))
+        assert.equals("Deaths: you 1. 6,020 XP. 10g 8s. 12.4k XP and 21g per hour.",
+            Rules.CardRest({ deaths = { you = 1 }, xp = 6020, coins = 100800, inside = 1742 }, "10g 8s"))
+        assert.equals("1 wipe. Deaths: Ashlin 3, you 2, Morrow 2. 2,140 XP. 3g 12s.",
+            Rules.CardRest({ deaths = { Ashlin = 3, you = 2, Morrow = 2 }, wipes = 1, xp = 2140, coins = 31200 }, "3g 12s"))
+        assert.equals("No deaths, 2 wipes.", Rules.CardRest({ deaths = {}, wipes = 2 }))
+        assert.equals("You died once.", Rules.CardRest({ deaths = { you = 1 }, deathFallback = true }))
+        assert.equals("", Rules.CardRest({ deaths = {}, deathFallback = true }), "the fallback cannot claim nobody died")
+        assert.equals("No deaths, no wipes. 4,000 XP. 4.0k XP per hour.", Rules.CardRest({ deaths = {}, xp = 4000, inside = 3600 }))
+        assert.equals("No deaths, no wipes. 3g. 3g per hour.", Rules.CardRest({ deaths = {}, coins = 30000, inside = 3600 }, "3g"))
+        assert.equals("No deaths, no wipes. 10c.", Rules.CardRest({ deaths = {}, coins = 10, inside = 3600 }, "10c"), "under a silver an hour shows no rate")
+        assert.equals("No deaths, no wipes. Dawn +1,250. ITEM.", Rules.CardRest({ deaths = {}, rep = { Dawn = 1250 } }, nil, "ITEM"))
+    end)
+
+    it("posts one message up to the limit, else complete messages split between facts", function()
+        local fits = string.rep("x", 251)
+        local lines = Rules.PostLines("H.", { fits }, 255)
+        assert.equals(1, #lines)
+        assert.equals(255, #lines[1])
+        local over = string.rep("x", 252)
+        lines = Rules.PostLines("H.", { over }, 255)
+        assert.same({ "H.", over .. "." }, lines)
+        local a, b = string.rep("a", 100), string.rep("b", 200)
+        lines = Rules.PostLines("H.", { a, b }, 255)
+        assert.same({ "H. " .. a .. ".", b .. "." }, lines)
+        assert.same({ "H." }, Rules.PostLines("H.", {}, 255))
+    end)
+
+    it("stays at two messages, listing deaths until they fit, then +N more", function()
+        local function deaths(count)
+            local parts = {}
+            for i = 1, count do parts[i] = string.format("Player%02d 3", i) end
+            return "deaths: " .. table.concat(parts, ", ")
+        end
+        local lines = Rules.PostLines("H.", { "7 of 8", deaths(40), "8,412 XP" }, 255)
+        assert.equals(2, #lines)
+        assert.equals("H. 7 of 8.", lines[1])
+        assert.equals(255, #lines[2])
+        assert.truthy(lines[2]:find("Player19 3, +21 more, 8,412 XP.", 1, true))
+        assert.is_nil(lines[2]:find("Player20", 1, true))
+        local alone = Rules.PostLines("H.", { deaths(25) }, 255)
+        assert.equals(1, #alone)
+        assert.truthy(alone[1]:find("Player19 3, +6 more.", 1, true), "one fact over the limit is cut too")
+        local fits = Rules.PostLines("H.", { string.rep("x", 240), deaths(15) }, 255)
+        assert.same({ "H. " .. string.rep("x", 240) .. ".", deaths(15) .. "." }, fits, "two messages keep every name")
+        local none = Rules.PostLines("H.", { string.rep("x", 250), deaths(40), string.rep("y", 235) }, 255)
+        assert.equals(2, #none)
+        assert.equals("deaths: +40 more, " .. string.rep("y", 235) .. ".", none[2])
+        local parts = {}
+        for i = 1, 25 do parts[i] = "Dunni Rat" .. i .. " 3" end
+        local spaced = Rules.PostLines("H.", { "deaths: " .. table.concat(parts, ", ") }, 255)
+        assert.equals(1, #spaced)
+        assert.truthy(spaced[1]:find(" more.", 1, true), "a space inside a name never splits it")
+        assert.is_nil(spaced[1]:find("Dunni,", 1, true))
+    end)
+
+    it("picks the channel, and auto-post reaches group chat in a dungeon only", function()
+        assert.equals("RAID", Rules.PostChannel(true, false, true))
+        assert.equals("INSTANCE_CHAT", Rules.PostChannel(false, true, true))
+        assert.equals("PARTY", Rules.PostChannel(false, false, true))
+        assert.is_nil(Rules.PostChannel(false, false, false))
+        assert.is_nil(Rules.AutoPostChannel("raid", false, false, true))
+        assert.is_nil(Rules.AutoPostChannel("party", true, false, true))
+        assert.equals("PARTY", Rules.AutoPostChannel("party", false, false, true))
+        assert.is_nil(Rules.AutoPostChannel("party", false, false, false))
+    end)
+end)
