@@ -92,6 +92,12 @@ end
 -- `target` is trusted: the generation sees its every change, while a boss slot
 -- or a derived token can point at another mob unseen.
 function DM.ThreatMobChange(prev, guid, gen, token)
+    -- No mob: nothing is evaluated, so the last plain GUID still names the mob
+    -- the 80% latch belongs to. Nothing is trusted across it.
+    if token == nil then
+        prev.gen, prev.token = gen, nil
+        return false, false
+    end
     local bothPlain = guid ~= nil and prev.guid ~= nil
     local changed = bothPlain and guid ~= prev.guid
     local trusted
@@ -109,8 +115,10 @@ end
 function DM.ThreatWarnStep(state, changed, trusted, pct, isHolder, tankSeat)
     if changed then state.armed, state.held = true, false end
     if state.armed == nil then state.armed = true end
+    -- An unread row proves no new climb, so the latch stays as it was; the held
+    -- state goes, so a later read cannot count as a loss.
     if pct == nil then
-        state.armed, state.held = true, false
+        state.held = false
         return false, false
     end
     local fire80, fireLost = false, false
@@ -127,6 +135,15 @@ function DM.ThreatWarnStep(state, changed, trusted, pct, isHolder, tankSeat)
         fireLost = tankSeat == true and trusted == true
     end
     return fire80, fireLost
+end
+
+-- A stretch with no evaluation: window hidden, ticker stopped, warnings off or
+-- the module disabled. No sound played in it, so the latch and the last plain
+-- GUID still hold; the held state and all trust go, since no target event may
+-- have been heard.
+function DM.ThreatWarnGap(state, prev)
+    state.held = false
+    prev.gen, prev.token = nil, nil
 end
 
 local BOSS_UNITS = { "boss1", "boss2", "boss3", "boss4", "boss5" }
@@ -527,8 +544,7 @@ function DM:ThreatSession()
     if self._ticker and (db.WarnEnabled or db.LostEnabled) then
         StepWarnings(self, db, mob)
     else
-        wipe(warnState)
-        wipe(mobPrev)
+        DM.ThreatWarnGap(warnState, mobPrev)
     end
     return session
 end
@@ -568,14 +584,12 @@ function DM:OnThreatTargetChanged()
     self:RequestThreatPaint()
 end
 
--- No target event is heard from here on, so what the warnings remember cannot be
--- trusted later: the first read after this counts as a new mob. The roster memos
--- go too: a disabled module hears no roster event, so a raid slot could later name
--- someone else as the player.
+-- No target event is heard from here on, so the warnings trust nothing they
+-- remember. The roster memos go too: a disabled module hears no roster event, so
+-- a raid slot could later name someone else as the player.
 function DM:StopThreatWatch()
     self._threatWatching = false
-    wipe(warnState)
-    wipe(mobPrev)
+    DM.ThreatWarnGap(warnState, mobPrev)
     self:ThreatRosterChanged()
 end
 

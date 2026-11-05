@@ -173,9 +173,11 @@ describe("Threat warnings", function()
             { true, false, 85, false, false, true, false },
             { true, false, 85, false, false, true, false },
         })
-        run("a row that stops reading rearms", {
+        run("a row that stops reading keeps the latch", {
             { true, false, 85, false, false, true, false },
             { false, true, nil, false, false, false, false },
+            { false, true, 85, false, false, false, false },
+            { false, true, 70, false, false, false, false },
             { false, true, 85, false, false, true, false },
         })
         run("a tank seat skips it", {
@@ -195,6 +197,28 @@ describe("Threat warnings", function()
             { true, false, 100, true, false, false, false },
             { false, true, 100, false, false, true, false },
         })
+
+        -- A gap, no mob or a secret read proves no new climb, so the latch holds.
+        -- The last plain GUID outlives a gap and no mob; a secret read forgets it.
+        local state, prev = {}, {}
+        local seq = {
+            { guid = "A", token = "boss1", pct = 85, fire = true },
+            { gap = true, guid = "A", token = "boss1", pct = 85, fire = false },
+            { gap = true, guid = "B", token = "boss1", pct = 85, fire = true },
+            { fire = false },
+            { guid = "B", token = "boss1", pct = 85, fire = false },
+            { fire = false },
+            { guid = "C", token = "boss1", pct = 85, fire = true },
+            { token = "boss1", pct = 85, fire = false },
+            { token = "boss1", pct = 70, fire = false },
+            { token = "boss1", pct = 85, fire = true },
+        }
+        for i, s in ipairs(seq) do
+            if s.gap then DM.ThreatWarnGap(state, prev) end
+            local changed, trusted = DM.ThreatMobChange(prev, s.guid, 1, s.token)
+            local fire80 = DM.ThreatWarnStep(state, changed, trusted, s.pct, false, false)
+            assert.equals(s.fire, fire80, "latch through doubt, step " .. i)
+        end
     end)
 
     it("fires the lost-aggro sound once, only for a tank seat, on the same trusted mob", function()
@@ -227,6 +251,12 @@ describe("Threat warnings", function()
             { false, false, 60, false, true, false, false },
             { false, true, 60, false, true, false, false },
         })
+
+        local state, prev = {}, {}
+        DM.ThreatWarnStep(state, false, true, 100, true, true)
+        DM.ThreatWarnGap(state, prev)
+        local _, lost = DM.ThreatWarnStep(state, false, true, 90, false, true)
+        assert.is_false(lost, "a gap drops the held state")
     end)
 
     it("finds a new mob only by two plain GUIDs, and trusts a secret one only on an unmoved target", function()
