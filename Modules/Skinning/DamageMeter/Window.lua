@@ -878,6 +878,7 @@ function DM:AnchorHeaderStart(W)
     if W.header and not (W.headerIcon and W.headerIcon:IsShown()) then
         W.header:ClearAllPoints()
         W.header:SetPoint("LEFT", W.headerBar, "LEFT", inset, 0)
+        if W._isThreat then self:SyncThreatHeader(W) end
     end
 end
 
@@ -1038,6 +1039,31 @@ local function _AnyOverlayOpen(W)
     return W._selectorOpen or W._detailOpen or W._segMenuOpen
 end
 
+-- Settings and Reset are the two rightmost buttons, so hiding the other two moves nothing.
+local THREAT_STRIP_ROOM = 38
+local THREAT_CLOCK_ROOM = 50
+
+-- The buttons a Threat window keeps, and how far its title may run.
+function DM:SyncThreatHeader(W)
+    if not self.threatOffered then return end
+    local db = self.db
+    local show = not db or db.ShowHeaderIcons ~= false
+    local btns = W.headerBtns
+    if btns and show then
+        btns.segment:SetShown(not W._isThreat)
+        btns.report:SetShown(not W._isThreat)
+    end
+    if not W._isThreat then return end
+    if W._segMenuOpen and self.CloseSegmentMenu then self:CloseSegmentMenu(W) end
+    local room = (show and not (db and db.HeaderIconsMouseover)) and THREAT_STRIP_ROOM or 4
+    if db and db.ShowCombatClock and self._winDisplayPos and self._winDisplayPos[W.idx] == 1 then
+        -- The clock's own anchor in ApplyHeaderIcons, which stays where it is.
+        room = ((show and not db.HeaderIconsMouseover) and 74 or 4) + THREAT_CLOCK_ROOM
+    end
+    W.header:SetPoint("RIGHT", W.headerBar, "RIGHT", -room, 0)
+    W.header:SetWordWrap(false)
+end
+
 function DM:ApplyHeaderIcons(W)
     if not W or not W.headerBtns then return end
     local db = self.db
@@ -1074,6 +1100,7 @@ function DM:ApplyHeaderIcons(W)
         for _, b in pairs(W.headerBtns) do
             b:Hide()
         end
+        self:SyncThreatHeader(W)
         if W._headerIconHover then
             self:_UnwireHeaderHover(W)
         end
@@ -1085,6 +1112,7 @@ function DM:ApplyHeaderIcons(W)
     for _, b in pairs(W.headerBtns) do
         b:Show()
     end
+    self:SyncThreatHeader(W)
 
     if mouseover then
         for _, b in pairs(W.headerBtns) do
@@ -1314,7 +1342,8 @@ function DM:UpdateCombatClock(W, session, authoritative)
     -- out-of-combat fallback -- splitting on the pin alone would miss the case
     -- where a key-completing kill makes the bars fall back to a run-level
     -- session the live clock never timed. Both fields are plain.
-    local storedID = self.EffectiveSessionID and self:EffectiveSessionID(W)
+    -- Threat has no stored fight, so a pin cannot hide the live clock.
+    local storedID = not (session and session.isThreat) and self.EffectiveSessionID and self:EffectiveSessionID(W)
     local duration
     if storedID then
         duration = session and session.durationSeconds
@@ -1394,6 +1423,9 @@ function DM:BlankCombatClock()
     end
 end
 
+-- Stands in for a Threat session, so a clock tick never reads threat.
+local THREAT_CLOCK_SESSION = { isThreat = true }
+
 -- The clock, and nothing else. Calling Tick here would repaint every bar and
 -- total on every clock tick; the split also lets the totals keep a kill's
 -- finalize delay while the clock lands at once.
@@ -1408,7 +1440,10 @@ function DM:RepaintCombatClock(authoritative)
             local cfg = self:ResolveWindowConfig(idx)
             if cfg and cfg.Enabled then
                 local meterType = self:EffectiveMeterType(idx, cfg)
-                local session = self:ResolveRenderSession(W, cfg, meterType)
+                local session = THREAT_CLOCK_SESSION
+                if meterType ~= self.THREAT_TYPE then
+                    session = self:ResolveRenderSession(W, cfg, meterType)
+                end
                 self:UpdateCombatClock(W, session, authoritative)
             end
             return
@@ -1610,6 +1645,7 @@ function DM:RenderWindow(W)
         -- re-enters this block and repaints; a meter-type switch keeps it correct too.
         self:ApplyHeaderColor(W)
         W._threatTitle = nil
+        self:SyncThreatHeader(W)
     end
 
     -- Segment/history: W._curSessionID pins a specific stored session
