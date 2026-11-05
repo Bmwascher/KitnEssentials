@@ -402,7 +402,7 @@ end
 -- carries half a name.
 function RS:FullName(unit)
     local name, second = UnitName(unit)
-    if not KE:UsesSurnames() then return KE:JoinCharacterName(name) end
+    if not KE:UsesSurnames() then return KE:JoinCharacterName(name, nil) end
     if KE:IsSecretValue(second) then return nil end
     return KE:JoinCharacterName(name, second)
 end
