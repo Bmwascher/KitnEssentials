@@ -644,6 +644,9 @@ function RS:OnDropUpdate(_, encounterID)
             elseif type(name) == "string" then
                 parts[#parts + 1] = link .. "\t" .. (winner.isSelf and "you" or name)
                 if winner.isSelf then self:NoteItem(open, link, true) end
+            elseif winner then
+                -- A winner whose name reads secret still shows the drop, marked unknown.
+                parts[#parts + 1] = link .. "\tnot kept for this run"
             end
         end
     end
@@ -814,11 +817,14 @@ function RS:OnLinkClick(link, _, button)
     if action == "party" or action == "guild" then
         self:PostRun(id, action)
     elseif action == "details" and self.OpenWindow then
-        if IsReopened(self:Store(), id) then
+        local store = self:Store()
+        if IsReopened(store, id) then
             KE:Print(REOPENED)
             self:OpenWindow("Runs")
-        else
+        elseif store and Rules.FindRun(store.runs, id) then
             self:OpenWindow("Runs", id)
+        else
+            KE:Print("That run is no longer kept.")
         end
     end
 end

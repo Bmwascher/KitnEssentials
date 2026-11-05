@@ -58,9 +58,13 @@ function RS:BoardTry()
         local message = record and account and Rules.EncodeBest(map, record.best, store.kills, account.names, Rules.CHAT_LIMIT)
         if message then
             local ok, result = self:SendShare(message, "GUILD")
-            if Rules.BoardResultDecision(ok, result) == "hold" then
+            local outcome = Rules.BoardResultDecision(ok, result)
+            if outcome == "hold" then
                 for j = i, #maps do left[maps[j]] = true end
                 break
+            elseif outcome == "drop" then
+                store.pending = nil
+                return
             end
         end
     end
@@ -74,7 +78,11 @@ local function Reply(self, map)
     local account = self:Account(true)
     if not record or not account or SendAllowed() ~= "send" then return end
     local message = Rules.EncodeBest(map, record.best, store.kills, account.names, Rules.CHAT_LIMIT)
-    if message then self:SendShare(message, "GUILD") end
+    if message then
+        -- The gap counts from a reply sent, so the random delay cannot shorten it.
+        lastReply = GetTime()
+        self:SendShare(message, "GUILD")
+    end
 end
 
 function RS:HearBoard(message, sender)
@@ -84,7 +92,6 @@ function RS:HearBoard(message, sender)
         local record = store.dungeons[message.map]
         local now = GetTime()
         if self.replyTimer or not Rules.ReplyDecision(record and record.best ~= nil, Inside(), now, lastReply) then return end
-        lastReply = now
         -- Every online player hears one ask, so the replies spread out.
         self.replyTimer = C_Timer.NewTimer(REPLY_MIN + math.random() * REPLY_SPREAD, function()
             self.replyTimer = nil
@@ -139,6 +146,12 @@ local function Ask(self, map)
     self:SendShare("Q1:" .. map, "GUILD")
 end
 
+local function ClearRaceRow(self, store, right, map, racing)
+    right:Add({ { text = Muted("Racing " .. (racing.who or "a guildmate") .. ", who is not listed here."), width = 240 } }, {
+        pills = { { text = "Clear Race", fn = function() self:SetRace(store, map, nil, nil) end } },
+    })
+end
+
 local function DrawBoardRows(self, store, right, map, record)
     local account = self:Account()
     local merged = { rows = {} }
@@ -150,9 +163,16 @@ local function DrawBoardRows(self, store, right, map, record)
     local mine = UnitLevel("player")
     if KE:IsSecretValue(mine) then mine = nil end
     local shown = {}
+    local racing = store.race and store.race[map]
+    local raceShown = false
     for _, row in ipairs(rows) do
-        if not self.db.BoardNearLevel or Rules.NearLevel(row.level, mine) then shown[#shown + 1] = row end
+        if not self.db.BoardNearLevel or Rules.NearLevel(row.level, mine) then
+            shown[#shown + 1] = row
+            if racing and racing.sender == row.sender then raceShown = true end
+        end
     end
+    -- The race outlives its row, which the top 5 or the level filter can hide.
+    if racing and not raceShown then ClearRaceRow(self, store, right, map, racing) end
     if #shown == 0 then
         right:Add({ { text = Muted("Nobody in your guild has shared this one yet.") } })
         return
@@ -166,7 +186,6 @@ local function DrawBoardRows(self, store, right, map, record)
         { text = Muted("Deaths"), x = 268, width = 42, size = 11 },
         { text = Muted("Date"), x = 312, width = 40, size = 11 },
     })
-    local racing = store.race and store.race[map]
     for i, row in ipairs(shown) do
         local isMine = row.sender == MINE
         local who = isMine and "You" or self:SenderName(row.sender)

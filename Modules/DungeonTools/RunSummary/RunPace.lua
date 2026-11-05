@@ -51,6 +51,9 @@ end
 function RS:PaceEntered()
     local open, store = self:OpenRun()
     if not Rules.PaceAllowed(self.db.SharePace, open) then return end
+    -- A corpse run keeps its run open outside, and leaving is not entering. A secret
+    -- answer still sends, as it did.
+    if self:CurrentInstance() == "out" then return end
     local record = store.dungeons[open.map]
     local account = self:Account(true)
     local message = record and account and Rules.EncodeBest(open.map, record.best, store.kills, account.names, Rules.CHAT_LIMIT)

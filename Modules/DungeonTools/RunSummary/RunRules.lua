@@ -1128,10 +1128,11 @@ function Rules.BoardAdd(board, map, sender, row, now)
     entry.rows[sender] = row
     local rows = Rules.BoardRows(entry)
     for i = BOARD_TOP + 1, #rows do entry.rows[rows[i].sender] = nil end
+    -- The map just updated never gives way, even on a tied or earlier clock.
     local count, oldest, oldestAt = 0, nil, nil
     for key, other in pairs(board) do
         count = count + 1
-        if not oldestAt or (other.at or 0) < oldestAt then oldest, oldestAt = key, other.at or 0 end
+        if key ~= map and (not oldestAt or (other.at or 0) < oldestAt) then oldest, oldestAt = key, other.at or 0 end
     end
     if count > BOARD_MAPS and oldest then board[oldest] = nil end
 end
@@ -1162,17 +1163,21 @@ function Rules.TakesRecord(row, prior, mine)
     return not prior or Rules.IsBetter(row, prior)
 end
 
--- The value a sender was last heard at: their row, or the value already announced
--- after the top 5 dropped them. An older save has no told list.
+-- The best of a sender's row and the value already announced for them, so a worse
+-- report in between, or the top 5 dropping the row, cannot repeat an announcement.
+-- An older save has no told list.
 function Rules.BoardPrior(entry, sender)
     if not entry then return nil end
-    return entry.rows[sender] or (entry.told and entry.told[sender])
+    local row, told = entry.rows[sender], entry.told and entry.told[sender]
+    if row and told then return Rules.IsBetter(told, row) and told or row end
+    return row or told
 end
 
 local TOLD_MAX = 20
 
 -- Kept apart from the rows, so eviction from the top 5 cannot repeat an announcement.
 function Rules.BoardTold(entry, sender, row, now)
+    if not entry then return end
     entry.told = entry.told or {}
     entry.told[sender] = { bosses = row.bosses, clear = row.clear, at = now }
     local count, oldest, oldestAt = 0, nil, nil

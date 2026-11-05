@@ -967,6 +967,44 @@ describe("run summary: board and send gates", function()
         assert.is_not_nil(board[101])
     end)
 
+    it("never drops the map it just updated, and a missing entry is no error", function()
+        assert.has_no.errors(function() Rules.BoardTold(nil, "Ashlin", { bosses = 1, clear = 90 }, 10) end)
+        local tied = {}
+        for map = 37, 136 do Rules.BoardAdd(tied, map, "P", { bosses = 1, clear = 100 }, 10) end
+        Rules.BoardAdd(tied, 36, "Ashlin", { bosses = 1, clear = 90 }, 10)
+        assert.is_not_nil(tied[36], "a tied clock")
+        local earlier = {}
+        for map = 37, 136 do Rules.BoardAdd(earlier, map, "P", { bosses = 1, clear = 100 }, 10) end
+        Rules.BoardAdd(earlier, 36, "Ashlin", { bosses = 1, clear = 90 }, 5)
+        assert.is_not_nil(earlier[36], "an earlier clock")
+        local count = 0
+        for _ in pairs(earlier) do count = count + 1 end
+        assert.equals(100, count, "another map gave way")
+    end)
+
+    it("announces one value once, whatever the order of a sender's reports", function()
+        local mine = { bosses = 7, clear = 2000 }
+        local function hear(board, clear, now)
+            local row = { bosses = 7, clear = clear }
+            local takes = Rules.TakesRecord(row, Rules.BoardPrior(board[36], "Ashlin"), mine)
+            Rules.BoardAdd(board, 36, "Ashlin", row, now)
+            if takes then Rules.BoardTold(board[36], "Ashlin", row, now) end
+            return takes
+        end
+        local orders = {
+            { 1900, 1950, 1900, want = { true, false, false } },
+            { 1900, 1800, 1900, want = { true, true, false } },
+            { 2100, 1900, 1950, 1900, want = { false, true, false, false } },
+            { 1900, 1900, want = { true, false } },
+        }
+        for n, order in ipairs(orders) do
+            local board = {}
+            for i, clear in ipairs(order) do
+                assert.equals(order.want[i], hear(board, clear, i), "order " .. n .. ", report " .. i)
+            end
+        end
+    end)
+
     it("stops adding names at the cap", function()
         local names = {}
         for i = 1, 501 do Rules.AddName(names, i, "N") end
