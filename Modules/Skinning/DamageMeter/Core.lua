@@ -2979,6 +2979,10 @@ function DM:ReportView(rest, winIdx)
         return
     end
     local meterType = self:EffectiveMeterType(winIdx, cfg) or Enum.DamageMeterType.DamageDone
+    if meterType == THREAT_TYPE then
+        KE:Print("Damage Meter: Threat is a live list, so it cannot be reported. Pick another view first.")
+        return
+    end
     local sessionType = cfg.SessionType or Enum.DamageMeterSessionType.Current
     local W = self.windows_rt and self.windows_rt[winIdx]
     -- EffectiveSessionID: the pin, else the Current-empty fallback the bars show

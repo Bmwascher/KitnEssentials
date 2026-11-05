@@ -302,3 +302,67 @@ describe("Threat sound gap", function()
         end
     end)
 end)
+
+describe("Threat refusals", function()
+    it("refuses a click, a hover, a hidden window's read, a disabled module's read and a Threat paint of another view, and goes on otherwise", function()
+        local helpers = require("dev.spec._helpers")
+        for _, threat in ipairs({ true, false }) do
+            local DM, KE = L.loadDMClock()
+            helpers.loadModule("Modules/Skinning/DamageMeter/Detail.lua", KE)
+            DM.HideHoverTip = function() end
+            DM.EnsureHoverTip = function() end
+            DM.ResolveWindowConfig = function() return {} end
+            DM.EffectiveMeterType = function() return threat and DM.THREAT_TYPE or "other" end
+            -- Both paths ask this right after the guard, ahead of any frame work.
+            DM.DetailCombatActive = function() error("past the guard") end
+            local clicked, clickResult = pcall(DM.OpenDetail, DM, { win = { idx = 1 } }, "LeftButton")
+            assert.equals(threat, clicked, "click: only another view reaches the gate")
+            local hovered, hoverResult = pcall(DM.PopulateHoverTip, DM, { idx = 1 }, {}, true)
+            assert.equals(threat, hovered, "hover: only another view reaches the gate")
+            if threat then
+                assert.is_false(hoverResult, "hover: no tip")
+            else
+                assert.truthy(tostring(clickResult):find("past the guard", 1, true), "click: stopped by the gate, no other error")
+                assert.truthy(tostring(hoverResult):find("past the guard", 1, true), "hover: stopped by the gate, no other error")
+            end
+        end
+
+        local DM = L.loadDMClock()
+        local builds, visible = 0, false
+        DM.GetSession = function()
+            builds = builds + 1
+            return {}
+        end
+        local W = { frame = { IsVisible = function() return visible end } }
+        assert.is_nil(DM:ResolveRenderSession(W, {}, DM.THREAT_TYPE), "hidden: no session")
+        assert.equals(0, builds, "hidden: no read")
+        visible = true
+        assert.is_table(DM:ResolveRenderSession(W, {}, DM.THREAT_TYPE), "visible: a session")
+        assert.equals(1, builds, "visible: one read")
+
+        local queued = {}
+        local TM = L.loadDMThreat({ C_Timer = { After = function(_, fn) queued[#queued + 1] = fn end } })
+        local function window(idx, view, shown)
+            return { idx = idx, view = view, _isThreat = true, frame = { IsVisible = function() return shown end } }
+        end
+        TM.enabled = true
+        TM.windows_rt = {
+            window(1, TM.THREAT_TYPE, true),
+            window(2, "expired override", true),
+            window(3, TM.THREAT_TYPE, false),
+        }
+        TM.ResolveWindowConfig = function() return {} end
+        TM.EffectiveMeterType = function(_, idx) return TM.windows_rt[idx].view end
+        local painted = {}
+        TM.RenderWindowAndDetail = function(_, win) painted[#painted + 1] = win.idx end
+        TM:OnThreatTargetChanged()
+        TM:RequestThreatPaint()
+        assert.equals(1, #queued, "paint: requests fold to one")
+        queued[1]()
+        assert.same({ 1 }, painted, "paint: only a visible window still on Threat")
+
+        TM.enabled = false
+        TM.db = { Threat = {} }
+        assert.is_nil(TM:ThreatSession(), "disabled: no read")
+    end)
+end)

@@ -94,3 +94,39 @@ describe("DamageMeter report under a chat lock", function()
         end
     end)
 end)
+
+describe("DamageMeter report of a Threat window", function()
+    it("prints one refusal and sends nothing for Threat, and sends for another view", function()
+        for _, threat in ipairs({ true, false }) do
+            local sent, printed = {}, {}
+            local DM, KE = L.loadDMCore({
+                C_ChatInfo = {
+                    SendChatMessage = function(msg, channel)
+                        sent[#sent + 1] = { msg, channel }
+                    end,
+                },
+            })
+            KE.Print = function(_, msg) printed[#printed + 1] = msg end
+            KE.IsChatMessagingLocked = function() return false end
+            DM.ResolveWindowConfig = function() return {} end
+            DM.EffectiveMeterType = function() return threat and DM.THREAT_TYPE or nil end
+            DM.FormatWindowLabel = function() return "Damage Done" end
+            DM.GetSession = function()
+                return {
+                    totalAmount = 100,
+                    combatSources = { { name = "Tank", totalAmount = 60, amountPerSecond = 6 } },
+                }
+            end
+
+            DM:ReportView("")
+
+            if threat then
+                assert.equals(1, #printed, "threat: printed lines")
+                assert.equals(0, #sent, "threat: sends")
+            else
+                assert.equals(0, #printed, "other: printed lines")
+                assert.is_true(#sent > 0, "other: sends")
+            end
+        end
+    end)
+end)

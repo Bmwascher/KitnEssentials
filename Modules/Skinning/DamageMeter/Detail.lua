@@ -404,6 +404,7 @@ function DM:OpenDetail(bar, button)
     -- segment boundary, so the config value is not the view the user is looking at.
     local openCfg = self:ResolveWindowConfig(W.idx)
     local openType = openCfg and self:EffectiveMeterType(W.idx, openCfg)
+    if openType == DM.THREAT_TYPE then return end
     -- Re-stash W._isDeaths from that value. RenderWindow normally sets it, but only
     -- on a repaint, and nothing repaints between a segment bump and the next tick --
     -- BumpSegment schedules nothing, OnEncounterStart calls it and schedules nothing,
@@ -1742,6 +1743,7 @@ function DM:PopulateHoverTip(W, bar, isInitial)
     local cfg = self:ResolveWindowConfig(W.idx)
     if not cfg then return false end
     local meterType = self:EffectiveMeterType(W.idx, cfg)
+    if meterType == DM.THREAT_TYPE then return false end
     local isDeaths = (meterType == Enum.DamageMeterType.Deaths)
     local isEnemyTaken = (meterType == Enum.DamageMeterType.EnemyDamageTaken)
     local ownRow = DM.PlainOwnRow(bar._isLocalPlayer)
