@@ -271,3 +271,34 @@ describe("Threat mob order", function()
         end
     end)
 end)
+
+describe("Threat sound gap", function()
+    it("plays once per gap for each sound, again after the gap, and skips no key, None and an unknown sound", function()
+        local timers = {}
+        local DM, KE = L.loadDMThreat({ C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end } })
+        local plays = 0
+        local savedPlay = _G.PlaySoundFile
+        finally(function() _G.PlaySoundFile = savedPlay end)
+        _G.PlaySoundFile = function() plays = plays + 1 end
+        KE.LSM = { Fetch = function(_, _, key) return key ~= "Missing" and ("path/" .. key) or nil end }
+        local steps = {
+            { name = "no key", plays = 0 },
+            { name = "None", key = "None", plays = 0 },
+            { name = "unknown sound", key = "Missing", plays = 0 },
+            { name = "first play", key = "Aggro", plays = 1 },
+            { name = "inside the gap", key = "Aggro", plays = 1 },
+            { name = "another sound", key = "Other", plays = 2 },
+            { name = "after the gap", key = "Aggro", expire = true, plays = 3 },
+        }
+        for _, s in ipairs(steps) do
+            if s.expire then
+                for i = #timers, 1, -1 do
+                    timers[i]()
+                    timers[i] = nil
+                end
+            end
+            DM:PlayThreatSound(s.key)
+            assert.equals(s.plays, plays, s.name)
+        end
+    end)
+end)

@@ -147,6 +147,7 @@ local LibSpec = LibStub("LibSpecialization", true)
 local _raidUnits, _partyUnits = {}, {}
 for i = 1, 40 do _raidUnits[i] = "raid" .. i end
 for i = 1, 4 do _partyUnits[i] = "party" .. i end
+DM.RAID_UNITS, DM.PARTY_UNITS = _raidUnits, _partyUnits
 
 ---------------------------------------------------------------------------------
 -- Module-owned defaults (MPT pattern)
