@@ -16,6 +16,8 @@ local Rules = KE.RunRules
 local REPLY_MIN, REPLY_SPREAD = 2, 6
 local Muted = RS.MutedText
 local lastReply, asks = nil, {}
+-- Your own row's key. An empty sender is refused as your own, so no heard row has it.
+local MINE = ""
 
 function RS:SetShareBoard(enabled)
     self.db.ShareBoard = enabled
@@ -82,11 +84,7 @@ function RS:HearBoard(message, sender)
     end
     local account = self:Account(true)
     if not account then return end
-    local splits
-    for _, split in ipairs(message.splits) do
-        splits = Rules.AppendSplit(splits, split.enc, split.at)
-        if split.name then Rules.AddName(account.names, split.enc, split.name) end
-    end
+    local splits = Rules.HeardSplits(message.splits, account.names)
     local row = {
         clear = message.clear,
         bosses = message.bosses,
@@ -137,7 +135,7 @@ local function DrawBoardRows(self, store, right, map, record)
     local entry = account and account.board[map]
     for sender, row in pairs(entry and entry.rows or {}) do merged.rows[sender] = row end
     local best = record and record.best
-    if best then merged.rows.You = best end
+    if best then merged.rows[MINE] = best end
     local rows = Rules.BoardRows(merged)
     local mine = UnitLevel("player")
     if KE:IsSecretValue(mine) then mine = nil end
@@ -160,8 +158,8 @@ local function DrawBoardRows(self, store, right, map, record)
     })
     local racing = store.race and store.race[map]
     for i, row in ipairs(shown) do
-        local isMine = row.sender == "You"
-        local who = self:SenderName(row.sender)
+        local isMine = row.sender == MINE
+        local who = isMine and "You" or self:SenderName(row.sender)
         local pills
         if not isMine then
             local active = racing and racing.sender == row.sender

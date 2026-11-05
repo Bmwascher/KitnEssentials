@@ -94,11 +94,7 @@ function RS:HearPace(message, sender)
         return
     end
     local account = self:Account(true)
-    local splits
-    for _, split in ipairs(message.splits) do
-        splits = Rules.AppendSplit(splits, split.enc, split.at)
-        if split.name and account then Rules.AddName(account.names, split.enc, split.name) end
-    end
+    local splits = Rules.HeardSplits(message.splits, account and account.names)
     Rules.HeardAdd(heardBests, sender, {
         map = message.map,
         who = self:SenderName(sender),

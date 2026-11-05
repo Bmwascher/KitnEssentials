@@ -225,6 +225,8 @@ function RS:SetBar(value, color)
 end
 
 local function BarValue(par, elapsed)
+    -- A best saved from a kill whose fight start was never seen has a clear of 0.
+    if par.clear <= 0 then return 1 end
     local value = elapsed / (par.clear * Rules.BAR_SCALE)
     if value > 1 then return 1 end
     return value

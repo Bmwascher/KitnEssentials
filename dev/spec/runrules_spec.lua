@@ -797,6 +797,7 @@ describe("run summary: messages", function()
             "R1:36:1872:1:0:19:WARRIOR:0=1872",
             "R1:36:1872:1:0:19:WARRIOR:10=1872=a|cff",
             "R1:36:1872:1:0:19:WARRIOR:10=1872=" .. string.rep("n", 65),
+            "R1:36:1872:1:0:19:WARRIOR:10=1872=a=b",
             "K1:0:2747:100:5",
             "K1:36:0:100:5",
             "K1:36:2747:21601:5",
@@ -966,6 +967,15 @@ describe("run summary: board and send gates", function()
         assert.is_nil(names[501])
         Rules.AddName(names, 1, "Other")
         assert.equals("Other", names[1], "a known id may update")
+    end)
+
+    it("stores a heard best's splits and learns the boss names it carries", function()
+        local names = {}
+        local splits = { { enc = 10, at = 400, name = "Rhahk'Zor" }, { enc = 11, at = 1872 } }
+        local text = Rules.HeardSplits(splits, names)
+        assert.equals(Rules.AppendSplit(Rules.AppendSplit(nil, 10, 400), 11, 1872), text)
+        assert.same({ [10] = "Rhahk'Zor" }, names)
+        assert.equals(text, Rules.HeardSplits(splits, nil), "with no name table it still stores the splits")
     end)
 
     it("says a record was taken once per improved value", function()

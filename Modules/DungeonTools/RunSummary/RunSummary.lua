@@ -118,7 +118,9 @@ function RS:SyncZone(how)
     local action = Rules.ZoneDecision(open ~= nil, state, same, self:IsGhost(), how == "login")
     local now = time()
     -- After a login or reload the run ended when the session did, and prints no line.
-    local quiet = how == "login" or how == "load"
+    -- Neither is a run that an earlier session left open and turn-on found.
+    local quiet = how == "login" or how == "load" or (open ~= nil and open.id == self.staleRun)
+    self.staleRun = nil
     if action == "begin" then
         self:EnterPlace(store, map, name, kind, how)
     elseif action == "replace" then
@@ -286,8 +288,14 @@ function RS:OnEnable()
     if self.db.TimerEnabled then self:BuildTimer() end
     local store = self:Store(true)
     -- At login the zone answer is not settled until PLAYER_ENTERING_WORLD, and
-    -- a wrong "out" here would close a run that should resume.
-    if store and not store.open then self:SyncZone("load") end
+    -- a wrong "out" here would close a run that should resume. Turned on later, no
+    -- such event follows, so a run still saved from an earlier session waits for the
+    -- next zone change and closes there quietly.
+    if store and store.open then
+        self.staleRun = store.open.id
+    elseif store then
+        self:SyncZone("load")
+    end
     if self.SyncShareEvents then self:SyncShareEvents() end
 end
 
@@ -573,12 +581,14 @@ function RS:OnEncounterEnd(_, encounterID, encounterName, _, _, success)
         return
     end
     local now = time()
+    local took = fight and fight.enc == encounterID and math.floor(GetTime() - fight.at + 0.5) or nil
+    -- A kill with no combat of your own before it starts the clock when the fight did,
+    -- so its split is the fight's length and not 0:00.
     if not open.clockAt then
-        open.clockAt = now
+        open.clockAt = now - (took or 0)
         self:SyncOptionalEvents()
     end
     local elapsed = Rules.ClearTime(open, now)
-    local took = fight and fight.enc == encounterID and math.floor(GetTime() - fight.at + 0.5) or nil
     local count, oldBest = Rules.KillTotals(store.kills, open.map, encounterName)
     local result = Rules.KillResult(count, oldBest, took)
     local pace = Rules.PaceAt(self:ParSplits(store, open), encounterID, encounterName, elapsed)
@@ -767,11 +777,19 @@ function RS:SendLines(lines, channel)
     return true
 end
 
+-- Walking back into a copy reopens its earlier run, which leaves the list until it
+-- closes again, so its links say so instead of calling it gone.
+local REOPENED = "That run is open again, since you walked back into it. Post it after you leave."
+
+local function IsReopened(store, runId)
+    return store ~= nil and store.open ~= nil and store.open.id == runId
+end
+
 function RS:PostRun(runId, target)
     local store = self:Store()
     local run = store and Rules.FindRun(store.runs, runId)
     if not run then
-        KE:Print("That run is no longer kept.")
+        KE:Print(IsReopened(store, runId) and REOPENED or "That run is no longer kept.")
         return
     end
     local channel
@@ -800,7 +818,12 @@ function RS:OnLinkClick(link, _, button)
     if action == "party" or action == "guild" then
         self:PostRun(id, action)
     elseif action == "details" and self.OpenWindow then
-        self:OpenWindow("Runs", id)
+        if IsReopened(self:Store(), id) then
+            KE:Print(REOPENED)
+            self:OpenWindow("Runs")
+        else
+            self:OpenWindow("Runs", id)
+        end
     end
 end
 

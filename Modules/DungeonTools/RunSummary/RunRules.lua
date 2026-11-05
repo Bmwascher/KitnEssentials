@@ -1136,6 +1136,17 @@ function Rules.AddName(names, enc, name)
     if count < NAMES_MAX then names[enc] = name end
 end
 
+-- A heard best's splits as stored text. The boss names it carries are learned into
+-- names, when there is a table to learn them into.
+function Rules.HeardSplits(splits, names)
+    local text
+    for _, split in ipairs(splits) do
+        text = Rules.AppendSplit(text, split.enc, split.at)
+        if split.name and names then Rules.AddName(names, split.enc, split.name) end
+    end
+    return text
+end
+
 function Rules.TakesRecord(row, prior, mine)
     if not mine or not Rules.IsBetter(row, mine) then return false end
     return not prior or Rules.IsBetter(row, prior)
