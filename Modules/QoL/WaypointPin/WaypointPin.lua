@@ -64,7 +64,8 @@ local target = {}
 local targetKey
 local ticker, ticks, lastSampleAt = nil, 0, nil
 local partsFrame, attached, offsetFrame
-local holding, holdGen, holdX, holdY, holdLift, holdStale = false, 0, nil, nil, nil, false
+local holding, holdGen, holdX, holdY, holdStale = false, 0, nil, nil, false
+local holdScale, holdLift
 local inCombat = false
 local travel, arrival, tripStart
 local wasClose, reached, questSounded = false, false, false
@@ -108,19 +109,22 @@ local function ResetTarget()
     travel, arrival = Rules.NewTravel(), Rules.NewArrival()
     tripStart, lastSampleAt = nil, nil
     wasClose, reached, questSounded = false, false, false
-    holdX, holdY, holdLift = nil, nil, nil
+    holdX, holdY, holdScale, holdLift = nil, nil, nil, nil
     fadeNear, yardsText = 1, ""
     ForgetDrawn()
 end
 
-local function ReadCategory()
-    local kind = C_SuperTrack.GetHighestPrioritySuperTrackingType()
+local function CategoryOf(kind)
     if issecretvalue(kind) or kind == nil then return nil end
     local kinds = Enum.SuperTrackingType
     if kind == kinds.Quest then return "quest" end
     if kind == kinds.UserWaypoint then return "user" end
     if kind == kinds.Corpse then return "corpse" end
     return "other"
+end
+
+local function ReadCategory()
+    return CategoryOf(C_SuperTrack.GetHighestPrioritySuperTrackingType())
 end
 
 local function ReadQuestID()
@@ -478,7 +482,7 @@ local function BeginHold()
 
     V.SetDown(pin, false)
     V.SetGround(pin, false)
-    V.SetMarkerPose(pin, 1, holdLift or 0)
+    V.SetMarkerPose(pin, holdScale or 1, holdLift or 0)
     V.SetArrived(pin, true)
     V.SetLabels(pin, target.name, sub)
     V.SetYards(pin, TEXT_ARRIVED)
@@ -638,7 +642,9 @@ local function Tick()
 
     if not clamped and yards <= db.ArrivalDistance + NEAR_MARGIN then
         local x, y = pin:GetCenter()
-        if not issecretvalue(x) and not issecretvalue(y) and x then holdX, holdY, holdLift = x, y, lastLift end
+        if not issecretvalue(x) and not issecretvalue(y) and x then
+            holdX, holdY, holdScale, holdLift = x, y, lastScale, lastLift
+        end
     end
 
     if barOn and dx then
@@ -716,10 +722,13 @@ function WP:NAVIGATION_FRAME_DESTROYED()
     if not holding and not self.isPreview then StandDown() end
 end
 
--- This may arrive before or after the game's own handler has cleared tracking, so
--- it reads what the pin last followed.
+-- This may arrive before or after the game's own handler has cleared tracking, and
+-- before the pin has seen a new target's tracking change: the helper says which
+-- target arrived, and the rest reads what the pin last followed.
 function WP:NAVIGATION_DESTINATION_REACHED(_, isWaypoint)
     if isWaypoint or holding or not target.rode then return end
+    local reachedCategory = CategoryOf(W.ReachedKind())
+    if reachedCategory and reachedCategory ~= target.category then return end
     if target.source == "guide" then return end
     if target.category == "quest" then
         if not questSounded and not self.isPreview then

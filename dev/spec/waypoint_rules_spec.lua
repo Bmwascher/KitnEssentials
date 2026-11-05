@@ -188,15 +188,6 @@ describe("waypoint rules", function()
         assert.equals("end", Rules.RouteAfterHold(route))
     end)
 
-    it("counts an arrival for a route only when its waypoint was the target, whatever cleared first", function()
-        for _, row in ipairs({
-            { true, true, true, false }, { false, true, false, true }, { false, false, true, false },
-            { false, nil, true, true }, { false, nil, false, false },
-        }) do
-            assert.equals(row[4], Rules.RouteStopReached(row[1], row[2], row[3]))
-        end
-    end)
-
     it("parses /way forms and refuses anything else", function()
         for _, row in ipairs({
             { "45.2 60.1", 45.2, 60.1, nil, nil },

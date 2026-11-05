@@ -18,6 +18,15 @@ describe("waypoint helper's guards", function()
             GetUserWaypoint = function() return point end,
         }
         _G.C_SuperTrack = { SetSuperTrackedUserWaypoint = function() tracked = tracked + 1 end }
+        _G.SuperTrackedFrame = { ShouldClearSuperTrackWhenDestinationReached = function() end }
+        _G.hooksecurefunc = function(owner, name, fn)
+            local original = owner[name]
+            owner[name] = function(...)
+                local result = original(...)
+                fn(...)
+                return result
+            end
+        end
         _G.WorldMapFrame = {
             IsVisible = function() return mapOpen end,
             HookScript = function(_, _, fn) onHide = fn end,
@@ -83,32 +92,37 @@ describe("waypoint helper's guards", function()
         assert.is_nil(W.GetRoute())
     end)
 
-    it("advances a route on its own stop's arrival, and not on another target's", function()
+    it("advances a route on its own stop's arrival in either order, and not on another target's", function()
         wasSet = true
-        _G.Enum.SuperTrackingType = { UserWaypoint = 1, Quest = 2 }
+        _G.Enum.SuperTrackingType = { UserWaypoint = 1, Vignette = 2 }
         local kind = 1
         _G.C_SuperTrack.GetHighestPrioritySuperTrackingType = function() return kind end
         W.PlaceRoute("Route", { { "One", 12, 50, 50 }, { "Two", 12, 60, 60 }, { "Three", 12, 70, 70 } })
         local watch = _G.frames[1]
         point = { uiMapID = 12, position = { x = 0.5, y = 0.5 } }
+        local function Reach(gameFirst)
+            if gameFirst then
+                _G.SuperTrackedFrame:ShouldClearSuperTrackWhenDestinationReached(false)
+                kind = nil
+            end
+            watch:Fire("NAVIGATION_DESTINATION_REACHED", false)
+        end
 
         kind = 2
-        watch:Fire("SUPER_TRACKING_CHANGED")
-        watch:Fire("NAVIGATION_DESTINATION_REACHED", false)
+        Reach(true)
         assert.equals(1, select(2, W.GetRoute()))
-        kind = nil
-        watch:Fire("NAVIGATION_DESTINATION_REACHED", false)
+        kind = 2
+        Reach(false)
         assert.equals(1, select(2, W.GetRoute()))
 
         kind = 1
-        watch:Fire("SUPER_TRACKING_CHANGED")
-        kind = nil
-        watch:Fire("NAVIGATION_DESTINATION_REACHED", false)
+        Reach(true)
         assert.equals(2, select(2, W.GetRoute()))
+        assert.equals(1, W.ReachedKind())
 
         kind = 1
         point = { uiMapID = 12, position = { x = 0.6, y = 0.6 } }
-        watch:Fire("NAVIGATION_DESTINATION_REACHED", false)
+        Reach(false)
         assert.equals(3, select(2, W.GetRoute()))
     end)
 

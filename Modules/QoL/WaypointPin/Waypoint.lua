@@ -11,6 +11,7 @@ local Rules = KE.WaypointRules
 local C_Map, C_SuperTrack, C_Timer = C_Map, C_SuperTrack, C_Timer
 local CreateFrame = CreateFrame
 local Enum = Enum
+local GetTime, hooksecurefunc = GetTime, hooksecurefunc
 local pcall, type, unpack = pcall, type, unpack
 
 local W = {}
@@ -26,6 +27,7 @@ local CLEAR = {}
 local pinRunning = false
 local route, routeGeneration = nil, 0
 local pending, held, watch
+local arrivalHooked, clearedKind, clearedAt
 local tomtomUid
 local placedDetails
 
@@ -164,20 +166,43 @@ local function SyncRoute()
     if route and not Rules.RouteOnStop(route, ReadPoint()) then EndRoute() end
 end
 
-local function ReadWaypointTracked()
+local function ReadKind()
     local kind = C_SuperTrack.GetHighestPrioritySuperTrackingType()
-    if issecretvalue(kind) or kind == nil then return nil end
-    return kind == Enum.SuperTrackingType.UserWaypoint
+    if issecretvalue(kind) then return nil end
+    return kind
+end
+
+-- The game's own arrival handler may run before any listener and clear what was
+-- reached; its test runs before that clear, so a hook there reads the target first.
+local function OnArrivalTest(_, isWaypoint)
+    if isWaypoint or not (route or pinRunning) then return end
+    clearedKind, clearedAt = ReadKind(), GetTime()
+end
+
+local function HookArrivalTest()
+    local frame = _G.SuperTrackedFrame
+    if arrivalHooked or type(frame) ~= "table"
+        or type(frame.ShouldClearSuperTrackWhenDestinationReached) ~= "function" then
+        return
+    end
+    arrivalHooked = true
+    hooksecurefunc(frame, "ShouldClearSuperTrackWhenDestinationReached", OnArrivalTest)
+end
+
+-- The target an arrival event belongs to, in either order against the game's handler:
+-- what is tracked now, or with nothing tracked, what that handler read this frame.
+local function ReachedKind()
+    local kind = ReadKind()
+    if kind ~= nil then return kind end
+    if clearedAt == GetTime() then return clearedKind end
+    return nil
 end
 
 local function OnRouteEvent(_, event, isWaypoint)
     if not route then return end
     if event == "USER_WAYPOINT_UPDATED" then
         SyncRoute()
-    elseif event == "SUPER_TRACKING_CHANGED" then
-        local tracked = ReadWaypointTracked()
-        if tracked ~= nil then route.tracked = tracked end
-    elseif Rules.RouteStopReached(isWaypoint, ReadWaypointTracked(), route.tracked)
+    elseif not isWaypoint and ReachedKind() == Enum.SuperTrackingType.UserWaypoint
         and Rules.RouteOnStop(route, ReadPoint()) then
         routeGeneration = routeGeneration + 1
         local generation = routeGeneration
@@ -254,14 +279,14 @@ function W.PlaceRoute(title, stops)
     EndRoute()
     RemoveOwnTomTom()
     routeGeneration = routeGeneration + 1
-    route = { title = title, stops = Rules.CopyStops(stops), at = 1, tracked = true }
+    route = { title = title, stops = Rules.CopyStops(stops), at = 1 }
     if not watch then
         watch = CreateFrame("Frame")
         watch:SetScript("OnEvent", OnRouteEvent)
     end
     watch:RegisterEvent("USER_WAYPOINT_UPDATED")
     watch:RegisterEvent("NAVIGATION_DESTINATION_REACHED")
-    watch:RegisterEvent("SUPER_TRACKING_CHANGED")
+    HookArrivalTest()
     return PlaceStop()
 end
 
@@ -302,11 +327,13 @@ end
 
 function W.SetPinRunning(on)
     pinRunning = on == true
+    if pinRunning then HookArrivalTest() end
 end
 
 -- The pin and the route's watcher both take the waypoint event, in an order the
 -- game does not state, so the pin ends an outdated route before it reads one.
 W.SyncRoute = SyncRoute
+W.ReachedKind = ReachedKind
 
 -- The saved record only while the game's waypoint is still on that spot.
 function W.GetPlaced()
