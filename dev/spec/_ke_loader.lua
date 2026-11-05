@@ -3673,6 +3673,13 @@ function L.loadPositionCardRules()
     return KE.PositionCardRules, KE
 end
 
+-- Modules/QoL/WaypointPin/WaypointRules.lua. Pure logic: nothing to stub.
+-- Returns KE.
+function L.loadWaypointRules(overrides)
+    installMock(overrides, {})
+    return helpers.loadModule("Modules/QoL/WaypointPin/WaypointRules.lua", {})
+end
+
 -- Modules/Combat/ClassTools/CustomCooldownsRules.lua. Pure logic: nothing to
 -- stub. Returns KE.
 function L.loadCustomCooldownsRules(overrides)

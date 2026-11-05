@@ -222,6 +222,10 @@ function KE_Context:UnsubscribeSpec(key) end
 ---@field PartyStopsData table
 ---@field PlateSlots table
 ---@field DoTTrackerRules table
+---@field WaypointRules table
+---@field Waypoint table
+---@field WaypointPinViews table
+---@field WaypointPinLinks table
 ---@field ShamanProcRules table
 ---@field ExecutionerRules table
 ---@field ImminentDemiseRules table
