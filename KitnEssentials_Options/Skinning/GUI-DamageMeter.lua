@@ -32,7 +32,7 @@ local CLOSE_TEX = "Interface\\AddOns\\KitnEssentials\\Media\\GUITextures\\KitnCu
 
 -- Ordered option lists for the per-context default-display rows.
 -- Order mirrors the in-world view-selector grid (Selector.lua VIEW_GRID) so the GUI
--- default-type picker offers the same eight types the right-click selector does.
+-- default-type picker offers the same types the right-click selector does.
 local METER_TYPE_OPTIONS = {
     { key = Enum.DamageMeterType.DamageDone,           text = "Damage Done" },
     { key = Enum.DamageMeterType.HealingDone,          text = "Healing Done" },
@@ -43,6 +43,12 @@ local METER_TYPE_OPTIONS = {
     { key = Enum.DamageMeterType.Interrupts,           text = "Interrupts" },
     { key = Enum.DamageMeterType.Dispels,              text = "Dispels" },
 }
+do
+    local meter = KitnEssentials:GetModule("DamageMeter", true)
+    if meter and meter.threatOffered then
+        METER_TYPE_OPTIONS[#METER_TYPE_OPTIONS + 1] = { key = meter.THREAT_TYPE, text = "Threat" }
+    end
+end
 
 local SEGMENT_OPTIONS = {
     { key = Enum.DamageMeterSessionType.Current, text = "Current" },
@@ -1268,10 +1274,11 @@ local function BuildWindowsTab(scrollChild, yOffset, db, manager)
         local w = db.Windows[idx]
         local cfg = w and w.Contexts and (w.Contexts[ctx] or w.Contexts.Default)
         if not cfg then return "", "", "" end
-        local meterType = cfg.MeterType or Enum.DamageMeterType.DamageDone
+        local meterType = DM.ResolveMeterType(cfg.MeterType, DM.threatOffered) or Enum.DamageMeterType.DamageDone
         local sessionType = cfg.SessionType or Enum.DamageMeterSessionType.Current
         local full = DM.FormatWindowLabel and DM:FormatWindowLabel(meterType, sessionType) or ""
-        return TYPE_TEXT[meterType] or "", SEGMENT_TEXT[sessionType] or "", full
+        local segmentText = meterType ~= DM.THREAT_TYPE and SEGMENT_TEXT[sessionType] or ""
+        return TYPE_TEXT[meterType] or "", segmentText, full
     end
 
     local schematic
@@ -1591,8 +1598,11 @@ local function BuildWindowsTab(scrollChild, yOffset, db, manager)
 
             local typeDd = GUIFrame:CreateDropdown(rowW, "", {
                 options = METER_TYPE_OPTIONS,
-                value = cfg.MeterType or Enum.DamageMeterType.DamageDone,
-                callback = function(key) writeField("MeterType", key) end,
+                value = DM.ResolveMeterType(cfg.MeterType, DM.threatOffered) or Enum.DamageMeterType.DamageDone,
+                callback = function(key)
+                    writeField("MeterType", key)
+                    manager:UpdateAll(db.Enabled ~= false)
+                end,
                 onHover = RowHover,
             })
             rowW:AddWidget(typeDd, COL_TYPE)
@@ -1607,7 +1617,13 @@ local function BuildWindowsTab(scrollChild, yOffset, db, manager)
                 onHover = RowHover,
             })
             rowW:AddWidget(segDd, COL_SEG)
-            manager:Register(segDd, "all")
+            -- Threat has no session, so this window's Segment has nothing to choose.
+            local segGroup = "dmseg" .. idx
+            manager:SetCondition(segGroup, function()
+                local now = window.Contexts[ctx] or window.Contexts.Default or {}
+                return DM.ResolveMeterType(now.MeterType, DM.threatOffered) ~= DM.THREAT_TYPE
+            end)
+            manager:Register(segDd, segGroup)
 
             cardDisplay:AddRow(rowW, isLast and Theme.rowHeightLast or Theme.rowHeight, isLast and 0 or nil)
         end
