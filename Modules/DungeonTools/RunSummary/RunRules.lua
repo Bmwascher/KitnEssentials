@@ -875,3 +875,336 @@ function Rules.ApplyDeathScan(flags, samples, seedOnly)
     end
     return deaths, false
 end
+
+---------------------------------------------------------------------------------
+-- Messages
+---------------------------------------------------------------------------------
+
+local MIN_CLEAR, MAX_CLEAR, MAX_BOSSES = 60, 21600, 30
+local MAX_DEATHS, MAX_LEVEL, MAX_NAME = 999, 100, 64
+
+local function NameFits(name)
+    return type(name) == "string" and name ~= "" and #name <= MAX_NAME and not name:find("[|:,=]")
+end
+
+function Rules.IsShareable(best)
+    local clear, bosses = best and best.clear, best and best.bosses
+    return type(clear) == "number" and clear >= MIN_CLEAR and clear <= MAX_CLEAR
+        and type(bosses) == "number" and bosses >= 1 and bosses <= MAX_BOSSES
+end
+
+-- Boss names drop from the last boss back until the message fits. A boss with no
+-- known name then shows only once it dies.
+function Rules.EncodeBest(map, best, kills, names, limit)
+    if not Rules.IsShareable(best) then return nil end
+    local list = Rules.NameSplits(Rules.DecodeSplits(best.splits), kills, names)
+    if #list ~= best.bosses then return nil end
+    local head = string.format("R1:%d:%d:%d:%d:%d:%s:", map, best.clear, best.bosses, best.deaths or 0,
+        best.level or 1, best.class or "UNKNOWN")
+    for namedUpTo = #list, 0, -1 do
+        local parts = {}
+        for i, split in ipairs(list) do
+            local pair = split.enc .. "=" .. split.at
+            if i <= namedUpTo and NameFits(split.name) then pair = pair .. "=" .. split.name end
+            parts[i] = pair
+        end
+        local message = head .. table.concat(parts, ",")
+        if #message <= limit then return message end
+    end
+    return nil
+end
+
+local function SplitFields(text)
+    local fields, from = {}, 1
+    while true do
+        local at = text:find(":", from, true)
+        if not at then
+            fields[#fields + 1] = text:sub(from)
+            return fields
+        end
+        fields[#fields + 1] = text:sub(from, at - 1)
+        from = at + 1
+    end
+end
+
+local function Whole(text, low, high)
+    if type(text) ~= "string" or not text:match("^%d+$") then return nil end
+    local n = tonumber(text)
+    if n < low or n > high then return nil end
+    return n
+end
+
+local function ParseSplits(text, clear, bosses)
+    local splits, last = {}, -1
+    for pair in text:gmatch("[^,]+") do
+        local enc, at, name = pair:match("^(%d+)=(%d+)=(.+)$")
+        if not enc then
+            enc, at = pair:match("^(%d+)=(%d+)$")
+        end
+        enc, at = tonumber(enc), tonumber(at)
+        if not enc or enc < 1 or not at or at > clear or at < last then return nil end
+        if name and not NameFits(name) then return nil end
+        last = at
+        splits[#splits + 1] = { enc = enc, at = at, name = name }
+    end
+    if #splits ~= bosses or last ~= clear then return nil end
+    return splits
+end
+
+local function ParseBest(f)
+    if #f ~= 8 then return nil end
+    local map = Whole(f[2], 1, 2147483647)
+    local clear = Whole(f[3], MIN_CLEAR, MAX_CLEAR)
+    local bosses = Whole(f[4], 1, MAX_BOSSES)
+    local deaths = Whole(f[5], 0, MAX_DEATHS)
+    local level = Whole(f[6], 1, MAX_LEVEL)
+    local class = f[7]
+    if not (map and clear and bosses and deaths and level) or not class:match("^%u+$") then return nil end
+    local splits = ParseSplits(f[8], clear, bosses)
+    if not splits then return nil end
+    return { kind = "R1", map = map, clear = clear, bosses = bosses, deaths = deaths, level = level, class = class, splits = splits }
+end
+
+local function ParseKill(f)
+    if #f ~= 5 then return nil end
+    local map = Whole(f[2], 1, 2147483647)
+    local enc = Whole(f[3], 1, 2147483647)
+    local elapsed = Whole(f[4], 0, MAX_CLEAR)
+    if not (map and enc and elapsed) then return nil end
+    local pace
+    if f[5] ~= "" then
+        if not f[5]:match("^%-?%d+$") then return nil end
+        pace = tonumber(f[5])
+        if math.abs(pace) > MAX_CLEAR then return nil end
+    end
+    return { kind = "K1", map = map, enc = enc, elapsed = elapsed, pace = pace }
+end
+
+function Rules.ParseMessage(text)
+    if type(text) ~= "string" then return nil end
+    local f = SplitFields(text)
+    if f[1] == "R1" then return ParseBest(f) end
+    if f[1] == "K1" then return ParseKill(f) end
+    if f[1] == "Q1" and #f == 2 then
+        local map = Whole(f[2], 1, 2147483647)
+        return map and { kind = "Q1", map = map } or nil
+    end
+    return nil
+end
+
+function Rules.RouteMessage(kind, channel)
+    if channel == "GUILD" then
+        if kind == "R1" or kind == "Q1" then return "board" end
+        return nil
+    end
+    if channel == "PARTY" or channel == "INSTANCE_CHAT" then
+        if kind == "R1" or kind == "K1" then return "live" end
+    end
+    return nil
+end
+
+-- Every exact string your own sender can be. With surnames on, a dash after a bare
+-- first name marks a surname, so only a whole name takes a realm, and another player's
+-- "First-Surname" is never yours because that surname equals your realm.
+function Rules.OwnSenders(name, surnames, sep, realms)
+    local own = { [name] = true }
+    local at = surnames and name:find(sep, 1, true)
+    local dashed
+    if at then
+        local first = name:sub(1, at - 1)
+        dashed = first .. "-" .. name:sub(at + #sep)
+        own[first] = true
+        own[dashed] = true
+    end
+    for _, realm in ipairs(realms) do
+        own[name .. "-" .. realm] = true
+        if dashed then own[dashed .. "-" .. realm] = true end
+    end
+    return own
+end
+
+-- own is the set from OwnSenders. Nil means your own name cannot be read, which proves
+-- nobody else, so the message counts as yours and is refused.
+function Rules.IsOwnSender(sender, own)
+    if type(sender) ~= "string" or sender == "" or not own then return true end
+    return own[sender] == true
+end
+
+-- The name to show for a sender. With surnames on, a dash after a whole name marks a
+-- realm, and a dash after a first name marks the surname, with any further dash marking
+-- a realm. With surnames off, the first dash marks a realm.
+function Rules.SenderName(sender, surnames, sep)
+    local head, second = sender:match("^([^%-]+)%-([^%-]+)")
+    if not head then return sender end
+    if not surnames or head:find(sep, 1, true) then return head end
+    return head .. sep .. second
+end
+
+local function PartText(part)
+    return part.name .. " " .. part.tail
+end
+
+-- Cuts the name, never the tail, and backs off a cut that would split a character.
+local function CutPart(part, limit)
+    local text = PartText(part)
+    if #text <= limit then return text end
+    local name = part.name
+    local cut = math.max(0, limit - #part.tail - 4)
+    while cut > 0 do
+        local nextByte = name:byte(cut + 1)
+        if not nextByte or nextByte < 128 or nextByte >= 192 then break end
+        cut = cut - 1
+    end
+    return name:sub(1, cut) .. "... " .. part.tail
+end
+
+-- Lists { name, tail } parts up to limit bytes and counts the rest as "+N", so a row
+-- too narrow for long names still shows its count. The first part always shows, cut to
+-- the limit, so a long first name cannot push the count out of the row.
+function Rules.FitParts(parts, limit)
+    local kept, used = {}, 0
+    for i, part in ipairs(parts) do
+        local text = i == 1 and CutPart(part, limit) or PartText(part)
+        used = used + #text + (i > 1 and 2 or 0)
+        if i > 1 and used > limit then
+            return table.concat(kept, ", ") .. " +" .. (#parts - i + 1)
+        end
+        kept[i] = text
+    end
+    return table.concat(kept, ", ")
+end
+
+-- Bytes do not say how wide a row draws, so measure decides. The limit shrinks until the
+-- whole row fits maxWidth, or reaches smallest: a cut name, one pace and the count.
+function Rules.FitRow(parts, start, smallest, maxWidth, measure)
+    local limit = start
+    local text = Rules.FitParts(parts, limit)
+    while limit > smallest and measure(text) > maxWidth do
+        limit = math.max(smallest, limit - 4)
+        text = Rules.FitParts(parts, limit)
+    end
+    return text
+end
+
+---------------------------------------------------------------------------------
+-- Board
+---------------------------------------------------------------------------------
+
+local BOARD_TOP, BOARD_MAPS, NAMES_MAX = 5, 100, 500
+
+function Rules.BoardRows(entry)
+    local rows = {}
+    for sender, row in pairs(entry and entry.rows or {}) do
+        local copy = {}
+        for key, value in pairs(row) do copy[key] = value end
+        copy.sender = sender
+        rows[#rows + 1] = copy
+    end
+    table.sort(rows, function(a, b)
+        if Rules.IsBetter(a, b) then return true end
+        if Rules.IsBetter(b, a) then return false end
+        return a.sender < b.sender
+    end)
+    return rows
+end
+
+function Rules.BoardAdd(board, map, sender, row, now)
+    local entry = board[map]
+    if not entry then
+        entry = { rows = {} }
+        board[map] = entry
+    end
+    entry.at = now
+    entry.rows[sender] = row
+    local rows = Rules.BoardRows(entry)
+    for i = BOARD_TOP + 1, #rows do entry.rows[rows[i].sender] = nil end
+    local count, oldest, oldestAt = 0, nil, nil
+    for key, other in pairs(board) do
+        count = count + 1
+        if not oldestAt or (other.at or 0) < oldestAt then oldest, oldestAt = key, other.at or 0 end
+    end
+    if count > BOARD_MAPS and oldest then board[oldest] = nil end
+end
+
+function Rules.AddName(names, enc, name)
+    if names[enc] then
+        names[enc] = name
+        return
+    end
+    local count = 0
+    for _ in pairs(names) do count = count + 1 end
+    if count < NAMES_MAX then names[enc] = name end
+end
+
+function Rules.TakesRecord(row, prior, mine)
+    if not mine or not Rules.IsBetter(row, mine) then return false end
+    return not prior or Rules.IsBetter(row, prior)
+end
+
+function Rules.NearLevel(level, mine)
+    if type(level) ~= "number" or type(mine) ~= "number" then return false end
+    return math.abs(level - mine) <= 3
+end
+
+---------------------------------------------------------------------------------
+-- Send gates
+---------------------------------------------------------------------------------
+
+local REPLY_GAP, ASK_GAP = 30, 60
+local RESULT_SUCCESS, RESULT_THROTTLE, RESULT_CHANNEL_THROTTLE, RESULT_LOCKDOWN = 0, 3, 8, 11
+
+function Rules.ReplyDecision(hasBest, inside, now, lastReply)
+    if not hasBest or inside then return false end
+    return not lastReply or now - lastReply >= REPLY_GAP
+end
+
+function Rules.AskDecision(inside, now, lastAsk)
+    if inside then return false end
+    return not lastAsk or now - lastAsk >= ASK_GAP
+end
+
+function Rules.BoardSendDecision(locked, inCombat, inside, inGuild)
+    if locked or inCombat or inside then return "hold" end
+    if not inGuild then return "drop" end
+    return "send"
+end
+
+function Rules.BoardResultDecision(ok, result)
+    if not ok then return "drop" end
+    if result == RESULT_SUCCESS then return "done" end
+    if result == RESULT_LOCKDOWN or result == RESULT_THROTTLE or result == RESULT_CHANNEL_THROTTLE then return "hold" end
+    return "drop"
+end
+
+function Rules.PaceSendDecision(locked, inCombat)
+    if locked then return "drop" end
+    if inCombat then return "wait" end
+    return "send"
+end
+
+-- runId is the run a queued message was made for. Never a raid, and nothing outlives
+-- its run, even into a new run in the same dungeon or a merge into an earlier one.
+function Rules.PaceAllowed(enabled, open, runId)
+    if not enabled or not open or open.kind ~= "party" then return false end
+    if type(open.map) ~= "number" or open.map == 0 then return false end
+    return runId == nil or runId == open.id
+end
+
+-- Any valid message reaches this memory, so a sender's word cannot decide its size.
+function Rules.HeardAdd(heard, sender, row, now, cap)
+    row.heardAt = now
+    heard[sender] = row
+    local count, oldest, oldestAt = 0, nil, nil
+    for key, other in pairs(heard) do
+        count = count + 1
+        if not oldestAt or other.heardAt < oldestAt then oldest, oldestAt = key, other.heardAt end
+    end
+    if count > cap then heard[oldest] = nil end
+end
+
+-- A merge makes the visit part of the earlier run, so what the visit heard moves too.
+function Rules.RemapHeardRuns(heard, from, to)
+    for _, row in pairs(heard) do
+        if row.run == from then row.run = to end
+    end
+end

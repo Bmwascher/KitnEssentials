@@ -748,3 +748,300 @@ describe("run summary: one death once", function()
         assert.same({}, (Rules.ApplyDeathScan(flags, { sample("A", true) })))
     end)
 end)
+
+describe("run summary: messages", function()
+    local Rules
+    local GOOD = "R1:36:1872:2:0:19:WARRIOR:10=362=Rhahk'Zor,11=1872"
+
+    before_each(function()
+        Rules = L.loadRunRules()
+    end)
+
+    it("reads a valid message of each kind", function()
+        local r = Rules.ParseMessage(GOOD)
+        assert.equals("R1", r.kind)
+        assert.equals(36, r.map)
+        assert.equals(1872, r.clear)
+        assert.equals(2, #r.splits)
+        assert.equals("Rhahk'Zor", r.splits[1].name)
+        assert.is_nil(r.splits[2].name)
+        local k = Rules.ParseMessage("K1:36:2747:1872:-130")
+        assert.equals(-130, k.pace)
+        assert.is_nil(Rules.ParseMessage("K1:36:2747:1872:").pace)
+        assert.equals(36, Rules.ParseMessage("Q1:36").map)
+    end)
+
+    it("refuses every malformed or implausible message", function()
+        local function splitsTo1872(count)
+            local parts = {}
+            for i = 1, count do parts[i] = (9 + i) .. "=" .. (i == count and 1872 or i) end
+            return table.concat(parts, ",")
+        end
+        assert.is_table(Rules.ParseMessage("R1:36:1872:30:0:19:WARRIOR:" .. splitsTo1872(30)), "30 bosses is the limit")
+        assert.is_table(Rules.ParseMessage("R1:36:1872:3:0:19:WARRIOR:10=400,11=500,12=1872"), "rising splits")
+        local cases = {
+            "R1:36:1872:2:0:19:WARRIOR",
+            "R1:36:1872:2:0:19:WARRIOR:10=362,11=1872:extra",
+            "R1:0:1872:2:0:19:WARRIOR:10=362,11=1872",
+            "R1:36:59:1:0:19:WARRIOR:10=59",
+            "R1:36:21601:1:0:19:WARRIOR:10=21601",
+            "R1:36:1872:0:0:19:WARRIOR:",
+            "R1:36:1872:31:0:19:WARRIOR:" .. splitsTo1872(31),
+            "R1:36:1872:1:1000:19:WARRIOR:10=1872",
+            "R1:36:1872:1:0:0:WARRIOR:10=1872",
+            "R1:36:1872:1:0:101:WARRIOR:10=1872",
+            "R1:36:1872:1:0:19:warrior:10=1872",
+            "R1:36:1872:3:0:19:WARRIOR:10=362,11=1872",
+            "R1:36:1872:3:0:19:WARRIOR:10=500,11=400,12=1872",
+            "R1:36:1872:2:0:19:WARRIOR:10=362,11=1800",
+            "R1:36:1872:1:0:19:WARRIOR:0=1872",
+            "R1:36:1872:1:0:19:WARRIOR:10=1872=a|cff",
+            "R1:36:1872:1:0:19:WARRIOR:10=1872=" .. string.rep("n", 65),
+            "K1:0:2747:100:5",
+            "K1:36:0:100:5",
+            "K1:36:2747:21601:5",
+            "K1:36:2747:100:21601",
+            "K1:36:2747:100:-21601",
+            "K1:36:2747:100:abc",
+            "K1:36:2747:100",
+            "Q1:0",
+            "Q1:abc",
+            "R2:36:1872:1:0:19:WARRIOR:10=1872",
+            "hello",
+        }
+        for _, text in ipairs(cases) do
+            assert.is_nil(Rules.ParseMessage(text), text)
+        end
+        assert.is_nil(Rules.ParseMessage(nil))
+    end)
+
+    it("routes each kind by channel", function()
+        assert.equals("board", Rules.RouteMessage("R1", "GUILD"))
+        assert.equals("live", Rules.RouteMessage("R1", "PARTY"))
+        assert.equals("live", Rules.RouteMessage("R1", "INSTANCE_CHAT"))
+        assert.equals("board", Rules.RouteMessage("Q1", "GUILD"))
+        assert.equals("live", Rules.RouteMessage("K1", "PARTY"))
+        assert.is_nil(Rules.RouteMessage("Q1", "PARTY"))
+        assert.is_nil(Rules.RouteMessage("K1", "GUILD"))
+        assert.is_nil(Rules.RouteMessage("R1", "RAID"))
+    end)
+
+    it("knows its own sender in each shape", function()
+        local own = Rules.OwnSenders("Kitnwar Skywolf", true, " ", { "Stormrage" })
+        for _, sender in ipairs({
+            "Kitnwar", "Kitnwar Skywolf", "Kitnwar-Skywolf", "Kitnwar Skywolf-Stormrage", "Kitnwar-Skywolf-Stormrage",
+        }) do
+            assert.is_true(Rules.IsOwnSender(sender, own), sender)
+        end
+        assert.is_false(Rules.IsOwnSender("Ashlin", own))
+        assert.is_false(Rules.IsOwnSender("Kitnwar Moon", own), "a shared first name is another player")
+        assert.is_false(Rules.IsOwnSender("Kitnwar-Moon", own), "in either shape")
+        assert.is_false(Rules.IsOwnSender("Kitnwar-Stormrage", own), "a surname that equals your realm is another player")
+        assert.is_true(Rules.IsOwnSender("", own), "an empty sender is never another player")
+
+        local plain = Rules.OwnSenders("Kitnwar", false, " ", { "Argent Dawn", "ArgentDawn" })
+        for _, sender in ipairs({ "Kitnwar", "Kitnwar-Argent Dawn", "Kitnwar-ArgentDawn" }) do
+            assert.is_true(Rules.IsOwnSender(sender, plain), sender)
+        end
+        assert.is_false(Rules.IsOwnSender("Kitnwar-Stormrage", plain), "another realm is another player")
+
+        local noSurname = Rules.OwnSenders("Kitnwar", true, " ", { "Stormrage" })
+        assert.is_true(Rules.IsOwnSender("Kitnwar-Stormrage", noSurname), "with no surname, a dash marks your realm")
+    end)
+
+    it("refuses every sender while your own name cannot be read", function()
+        assert.is_true(Rules.IsOwnSender("Dunni Rat", nil))
+    end)
+
+    it("moves what a visit heard onto the run it merged into", function()
+        local heard = { Merged = { run = 7 }, Earlier = { run = 3 }, Other = { run = 9 } }
+        Rules.RemapHeardRuns(heard, 7, 3)
+        assert.equals(3, heard.Merged.run)
+        assert.equals(3, heard.Earlier.run)
+        assert.equals(9, heard.Other.run)
+    end)
+
+    it("shows a sender's whole name, whatever its shape", function()
+        local cases = {
+            { sender = "Dunni Rat", surnames = true, want = "Dunni Rat" },
+            { sender = "Dunni-Rat", surnames = true, want = "Dunni Rat" },
+            { sender = "Dunni Rat-ArgentDawn", surnames = true, want = "Dunni Rat" },
+            { sender = "Dunni-Rat-ArgentDawn", surnames = true, want = "Dunni Rat" },
+            { sender = "Dunni Rat-Azjol-Nerub", surnames = true, want = "Dunni Rat" },
+            { sender = "Dunni-Rat-Azjol-Nerub", surnames = true, want = "Dunni Rat" },
+            { sender = "Dunni", surnames = true, want = "Dunni" },
+            { sender = "You", surnames = true, want = "You" },
+            { sender = "Dunni", surnames = false, want = "Dunni" },
+            { sender = "Dunni-ArgentDawn", surnames = false, want = "Dunni" },
+            { sender = "Dunni-Azjol-Nerub", surnames = false, want = "Dunni" },
+        }
+        for _, case in ipairs(cases) do
+            assert.equals(case.want, Rules.SenderName(case.sender, case.surnames, " "), case.sender)
+        end
+    end)
+
+    it("fits a row's parts and counts the rest", function()
+        local dunni = { name = "Dunni Rat", tail = "-1:23" }
+        local ashlin = { name = "Ashlin", tail = "+0:20" }
+        local kitnwar = { name = "Kitnwar Skywolf", tail = "+0:20" }
+        assert.equals("", Rules.FitParts({}, 34))
+        assert.equals("Dunni Rat -1:23, Ashlin +0:20", Rules.FitParts({ dunni, ashlin }, 34))
+        assert.equals("Dunni Rat -1:23 +2", Rules.FitParts({ dunni, kitnwar, ashlin }, 34))
+        local long = { name = string.rep("x", 50), tail = "-1:23" }
+        assert.equals(string.rep("x", 25) .. "... -1:23 +1", Rules.FitParts({ long, ashlin }, 34),
+            "a first name too long is cut, so its tail and the count still fit")
+        assert.equals(string.rep("x", 25) .. "... -1:23", Rules.FitParts({ long }, 34))
+        local wide = { name = string.rep("\195\169", 30), tail = "-1:23" }
+        assert.equals(string.rep("\195\169", 12) .. "... -1:23", Rules.FitParts({ wide }, 34), "a cut never splits a character")
+    end)
+
+    it("shrinks a row until its measured width fits, keeping the pace and the count", function()
+        local dunni = { name = "Dunni Rat", tail = "-1:23" }
+        local ashlin = { name = "Ashlin", tail = "+0:20" }
+        local kitnwar = { name = "Kitnwar Skywolf", tail = "+0:20" }
+        local long = { name = string.rep("x", 50), tail = "-1:23" }
+        local function perByte(px)
+            return function(text) return #text * px end
+        end
+        assert.equals("Dunni Rat -1:23, Kitnwar Skywolf +0:20 +1",
+            Rules.FitRow({ dunni, kitnwar, ashlin }, 48, 12, 244, perByte(5)), "a narrow font keeps two names")
+        assert.equals("Dunni Rat -1:23 +2",
+            Rules.FitRow({ dunni, kitnwar, ashlin }, 48, 12, 244, perByte(10)), "wide glyphs move a name into the count")
+        assert.equals(string.rep("x", 11) .. "... -1:23 +1",
+            Rules.FitRow({ long, ashlin }, 48, 12, 244, perByte(10)), "wide glyphs cut a long first name")
+        assert.equals("xxx... -1:23 +1",
+            Rules.FitRow({ long, ashlin }, 48, 12, 244, function() return math.huge end), "it stops at the floor")
+    end)
+
+    it("encodes a best within the limit by dropping names from the last boss back", function()
+        local best = { clear = 300, bosses = 2, deaths = 0, level = 19, class = "MAGE", splits = "10=100==,11=300==" }
+        local kills = { [10] = { name = "First" }, [11] = { name = "Second" } }
+        assert.equals("R1:36:300:2:0:19:MAGE:10=100=First,11=300=Second", Rules.EncodeBest(36, best, kills, nil, 255))
+        assert.equals("R1:36:300:2:0:19:MAGE:10=100=First,11=300", Rules.EncodeBest(36, best, kills, nil, 42))
+        assert.equals("R1:36:300:2:0:19:MAGE:10=100,11=300", Rules.EncodeBest(36, best, kills, nil, 36))
+        assert.is_nil(Rules.EncodeBest(36, best, kills, nil, 20), "it cannot fit")
+        assert.is_nil(Rules.EncodeBest(36, { clear = 30, bosses = 1, splits = "10=30==" }, kills, nil, 255), "too short to share")
+    end)
+
+    it("never encodes a name it would refuse", function()
+        local best = { clear = 300, bosses = 1, level = 19, class = "MAGE", splits = "10=300==" }
+        local msg = Rules.EncodeBest(36, best, { [10] = { name = "A:B" } }, nil, 255)
+        assert.equals("R1:36:300:1:0:19:MAGE:10=300", msg)
+    end)
+end)
+
+describe("run summary: board and send gates", function()
+    local Rules
+
+    before_each(function()
+        Rules = L.loadRunRules()
+    end)
+
+    it("keeps the top 5, one row per sender", function()
+        local board = {}
+        for i = 1, 6 do
+            Rules.BoardAdd(board, 36, "P" .. i, { bosses = 5, clear = 1000 + i }, i)
+        end
+        Rules.BoardAdd(board, 36, "P1", { bosses = 5, clear = 900 }, 7)
+        local rows = Rules.BoardRows(board[36])
+        assert.equals(5, #rows)
+        assert.equals("P1", rows[1].sender)
+        assert.equals(900, rows[1].clear)
+        for _, row in ipairs(rows) do assert.is_not.equals("P6", row.sender) end
+        assert.is_nil(board[36].rows.P1.sender, "a read leaves the saved row alone")
+    end)
+
+    it("drops the least recently updated map past the cap", function()
+        local board = {}
+        for map = 1, 101 do Rules.BoardAdd(board, map, "P", { bosses = 1, clear = 100 }, map) end
+        assert.is_nil(board[1])
+        assert.is_not_nil(board[2])
+        assert.is_not_nil(board[101])
+    end)
+
+    it("stops adding names at the cap", function()
+        local names = {}
+        for i = 1, 501 do Rules.AddName(names, i, "N") end
+        assert.equals("N", names[500])
+        assert.is_nil(names[501])
+        Rules.AddName(names, 1, "Other")
+        assert.equals("Other", names[1], "a known id may update")
+    end)
+
+    it("says a record was taken once per improved value", function()
+        local mine = { bosses = 7, clear = 2000 }
+        assert.is_true(Rules.TakesRecord({ bosses = 7, clear = 1900 }, nil, mine))
+        assert.is_false(Rules.TakesRecord({ bosses = 7, clear = 1900 }, { bosses = 7, clear = 1900 }, mine))
+        assert.is_true(Rules.TakesRecord({ bosses = 7, clear = 1800 }, { bosses = 7, clear = 1900 }, mine))
+        assert.is_false(Rules.TakesRecord({ bosses = 7, clear = 2100 }, nil, mine))
+        assert.is_false(Rules.TakesRecord({ bosses = 7, clear = 1900 }, nil, nil))
+    end)
+
+    it("takes a level within 3 as near", function()
+        assert.is_true(Rules.NearLevel(22, 19))
+        assert.is_true(Rules.NearLevel(16, 19))
+        assert.is_false(Rules.NearLevel(23, 19))
+        assert.is_false(Rules.NearLevel(nil, 19))
+    end)
+
+    it("gates a reply and an ask", function()
+        assert.is_true(Rules.ReplyDecision(true, false, 100, 60))
+        assert.is_true(Rules.ReplyDecision(true, false, 100, nil))
+        assert.is_false(Rules.ReplyDecision(false, false, 100, 60), "no best")
+        assert.is_false(Rules.ReplyDecision(true, true, 100, 60), "inside")
+        assert.is_false(Rules.ReplyDecision(true, false, 100, 71), "under 30 seconds")
+        assert.is_true(Rules.AskDecision(false, 100, 40))
+        assert.is_true(Rules.AskDecision(false, 100, nil))
+        assert.is_false(Rules.AskDecision(true, 100, 40), "inside")
+        assert.is_false(Rules.AskDecision(false, 100, 41), "under a minute")
+    end)
+
+    it("holds or drops a board send", function()
+        local cases = {
+            { "hold", true, false, false, true },
+            { "hold", false, true, false, true },
+            { "hold", false, false, true, true },
+            { "drop", false, false, false, false },
+            { "send", false, false, false, true },
+        }
+        for i, c in ipairs(cases) do
+            assert.equals(c[1], Rules.BoardSendDecision(c[2], c[3], c[4], c[5]), "case " .. i)
+        end
+        assert.equals("done", Rules.BoardResultDecision(true, 0))
+        assert.equals("hold", Rules.BoardResultDecision(true, 11))
+        assert.equals("hold", Rules.BoardResultDecision(true, 3))
+        assert.equals("hold", Rules.BoardResultDecision(true, 8))
+        assert.equals("drop", Rules.BoardResultDecision(true, 10))
+        assert.equals("drop", Rules.BoardResultDecision(false))
+    end)
+
+    it("drops a pace message on a lock, and waits out combat", function()
+        assert.equals("drop", Rules.PaceSendDecision(true, false))
+        assert.equals("drop", Rules.PaceSendDecision(true, true))
+        assert.equals("wait", Rules.PaceSendDecision(false, true))
+        assert.equals("send", Rules.PaceSendDecision(false, false))
+    end)
+
+    it("allows a pace message only with the switch on, in a dungeon, for the run that made it", function()
+        local dungeon = { id = 5, kind = "party", map = 36 }
+        assert.is_true(Rules.PaceAllowed(true, dungeon))
+        assert.is_true(Rules.PaceAllowed(true, dungeon, 5))
+        assert.is_false(Rules.PaceAllowed(false, dungeon, 5), "switched off")
+        assert.is_false(Rules.PaceAllowed(true, nil, 5), "the run is over")
+        assert.is_false(Rules.PaceAllowed(true, { id = 5, kind = "raid", map = 36 }, 5), "a raid")
+        assert.is_false(Rules.PaceAllowed(true, dungeon, 4), "another run in the same dungeon, or a visit merged into this one")
+        assert.is_false(Rules.PaceAllowed(true, { id = 5, kind = "party", map = 0 }), "no map id")
+    end)
+
+    it("holds a fixed number of heard senders, dropping the longest unheard", function()
+        local heard = {}
+        for i = 1, 41 do Rules.HeardAdd(heard, "P" .. i, { map = i }, i, 40) end
+        assert.is_nil(heard.P1)
+        assert.is_not_nil(heard.P2)
+        assert.is_not_nil(heard.P41)
+        Rules.HeardAdd(heard, "P2", { map = 99 }, 100, 40)
+        Rules.HeardAdd(heard, "P42", { map = 1 }, 101, 40)
+        assert.equals(99, heard.P2.map, "a known sender replaces its own row")
+        assert.is_nil(heard.P3)
+    end)
+end)
