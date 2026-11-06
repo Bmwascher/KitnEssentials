@@ -65,7 +65,7 @@ local targetKey
 local ticker, ticks, lastSampleAt = nil, 0, nil
 local partsFrame, attached, attachedParent, offsetFrame
 local holding, holdGen, holdX, holdY, holdStale = false, 0, nil, nil, false
-local holdScale, holdLift
+local holdScale
 local inCombat = false
 local travel, arrival, tripStart
 local wasClose, reached, questSounded = false, false, false
@@ -109,7 +109,7 @@ local function ResetTarget()
     travel, arrival = Rules.NewTravel(), Rules.NewArrival()
     tripStart, lastSampleAt = nil, nil
     wasClose, reached, questSounded = false, false, false
-    holdX, holdY, holdScale, holdLift = nil, nil, nil, nil
+    holdX, holdY, holdScale = nil, nil, nil
     fadeNear, yardsText = 1, ""
     ForgetDrawn()
 end
@@ -381,10 +381,10 @@ end
 ---------------------------------------------------------------------------------
 -- Riding and the detached state
 ---------------------------------------------------------------------------------
--- The pin sits on the navigation frame's own point in both states: on screen the
--- game's frame sits there too, and off screen the engine holds that point at the
--- screen edge while the game's frame moves to its oval. The game's frame stays the
--- parent for its visibility and alpha.
+-- The pin sits on the navigation frame's own point, raised by the ground lift, in
+-- both states: on screen the game's frame sits there too, and off screen the engine
+-- holds that point at the screen edge while the game's frame moves to its oval. The
+-- game's frame stays the parent for its visibility and alpha.
 local function Attach(nav)
     local frame = RideFrame()
     local parent = frame or UIParent
@@ -393,8 +393,7 @@ local function Attach(nav)
         attached, attachedParent = nav, parent
         pin:SetParent(parent)
         pin:SetFrameStrata(PIN_STRATA)
-        pin:ClearAllPoints()
-        pin:SetPoint("CENTER", nav, "CENTER")
+        V.AnchorPin(pin, nav, lastLift or 0)
     end
     return frame
 end
@@ -436,6 +435,7 @@ local function StandDown()
     if not pin then return end
     V.SetDown(pin, false)
     V.SetStrip(strip, nil)
+    V.SetEdgeArrow(pin, nil)
     pin:Hide()
     cue:Hide()
     bar:Hide()
@@ -472,7 +472,7 @@ local function BeginHold()
     V.SetDown(pin, false)
     V.SetGround(pin, false)
     V.SetEdgeArrow(pin, nil)
-    V.SetMarkerPose(pin, holdScale or 1, holdLift or 0)
+    V.SetMarkerPose(pin, holdScale or 1, 0)
     V.SetArrived(pin, true)
     V.SetLabels(pin, target.name, sub)
     V.SetYards(pin, TEXT_ARRIVED)
@@ -522,19 +522,21 @@ local function IsArrival(yards, near)
     return false
 end
 
-local function UpdateShape(whole, clamped)
-    local scale, lift = 1, 0
-    if not clamped then
-        scale = 1 - FAR_SHRINK * min(whole / FAR_YARDS, 1)
-        if target.ground then lift = GROUND_LIFT end
+-- One pose on screen and off it, so reaching the screen edge moves nothing.
+local function UpdateShape(whole)
+    local scale = 1 - FAR_SHRINK * min(whole / FAR_YARDS, 1)
+    local lift = target.ground and GROUND_LIFT * scale or 0
+    if scale ~= lastScale then
+        lastScale = scale
+        V.SetMarkerPose(pin, scale, 0)
     end
-    if scale ~= lastScale or lift ~= lastLift then
-        lastScale, lastLift = scale, lift
-        V.SetMarkerPose(pin, scale, lift)
+    if lift ~= lastLift then
+        lastLift = lift
+        if attached then V.AnchorPin(pin, attached, lift) end
     end
     local near = WP.db.FadeNear or 0
     local fade = 1
-    if not clamped and near > 0 and whole < near then
+    if near > 0 and whole < near then
         fade = FADE_FLOOR + (1 - FADE_FLOOR) * whole / near
     end
     if fade ~= fadeNear then
@@ -632,12 +634,12 @@ local function Tick()
         V.SetCue(cue, yardsText)
         V.SetTrip(pin, Rules.TripFill(tripStart, yards))
     end
-    if wholeChanged or clampChanged then UpdateShape(whole, clamped) end
+    if wholeChanged then UpdateShape(whole) end
 
     if not clamped and yards <= db.ArrivalDistance + NEAR_MARGIN then
         local x, y = pin:GetCenter()
         if not issecretvalue(x) and not issecretvalue(y) and x then
-            holdX, holdY, holdScale, holdLift = x, y, lastScale, lastLift
+            holdX, holdY, holdScale = x, y, lastScale
         end
     end
 

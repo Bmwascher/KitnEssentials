@@ -445,6 +445,12 @@ function V.SetMarkerPose(pin, scale, lift)
     marker:SetPoint("CENTER", pin, "CENTER", 0, lift)
 end
 
+-- The ground lift moves the pin itself, so its clamp to the screen covers the marker.
+function V.AnchorPin(pin, frame, lift)
+    pin:ClearAllPoints()
+    pin:SetPoint("CENTER", frame, "CENTER", 0, lift)
+end
+
 -- angle points from the screen's center toward the spot off screen; nil hides it.
 function V.SetEdgeArrow(pin, angle)
     local edge = pin.marker.edge
