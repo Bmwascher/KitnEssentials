@@ -11,7 +11,7 @@ local CreateColor, CreateFrame = CreateColor, CreateFrame
 local UIParent = UIParent
 local format = string.format
 local ipairs, max, min, type = ipairs, math.max, math.min, type
-local pi = math.pi
+local cos, pi, sin = math.cos, math.pi, math.sin
 
 local V = {}
 KE.WaypointPinViews = V
@@ -28,6 +28,11 @@ local SHAPES = {
 local TOMBSTONE = "Navigation-Tombstone-Icon"
 
 local PIN, MARK, CHECK_SHARE, FILL_ALPHA = 36, 12, 0.6, 0.2
+local EDGE_ARROW, EDGE_GAP = 12, 2
+local EDGE_RADIUS = PIN / 2 + EDGE_GAP + EDGE_ARROW / 2
+-- The pin's square holds the marker and room for the edge arrow, so its clamp to
+-- the screen keeps both in view.
+local PIN_ROOM = PIN + 2 * (EDGE_GAP + EDGE_ARROW)
 local BEAM_W, BEAM_H, BEAM_ALPHA, GROUND_W, GROUND_H = 2, 80, 0.55, 44, 12
 local NAME_SIZE, SUB_SIZE, DIST_SIZE, TIME_SIZE, LINES_SIZE = 14, 11, 18, 11, 12
 local SUB_GAP, ROW_GAP, TIME_GAP, LINES_GAP, BOX_GAP = 2, 3, 8, 4, 8
@@ -113,7 +118,8 @@ end
 
 function V.NewPin()
     local pin = CreateFrame("Frame", "KE_WaypointPin", UIParent)
-    pin:SetSize(PIN, PIN)
+    pin:SetSize(PIN_ROOM, PIN_ROOM)
+    pin:SetClampedToScreen(true)
     pin:EnableMouse(false)
     pin:Hide()
 
@@ -142,6 +148,9 @@ function V.NewPin()
     marker.ground = Art(marker:CreateTexture(nil, "BACKGROUND"), DOT_RING)
     marker.ground:SetSize(GROUND_W, GROUND_H)
     marker.ground:SetPoint("CENTER", marker.beam, "BOTTOM")
+    marker.edge = Art(marker:CreateTexture(nil, "OVERLAY"), CHEVRON)
+    marker.edge:SetSize(EDGE_ARROW, EDGE_ARROW)
+    marker.edge:Hide()
 
     pin.stem = pin:CreateTexture(nil, "ARTWORK")
     pin.stem:SetTexture(WHITE)
@@ -306,6 +315,7 @@ function V.ApplyLook(pin, look)
     Art(marker.ring, shape.ring):SetVertexColor(r, g, b, 1)
     marker.beam:SetVertexColor(r, g, b, BEAM_ALPHA)
     marker.ground:SetVertexColor(r, g, b, 1)
+    marker.edge:SetVertexColor(r, g, b, 1)
     pin.stem:SetVertexColor(r, g, b, 1)
     box.tripFill:SetVertexColor(r, g, b, 1)
     KE:ApplyFontToText(marker.markText, look.face, MARK + 2, look.outline)
@@ -435,10 +445,22 @@ function V.SetMarkerPose(pin, scale, lift)
     marker:SetPoint("CENTER", pin, "CENTER", 0, lift)
 end
 
+-- angle points from the screen's center toward the spot off screen; nil hides it.
+function V.SetEdgeArrow(pin, angle)
+    local edge = pin.marker.edge
+    edge:SetShown(angle ~= nil)
+    if not angle then return end
+    edge:SetRotation(angle)
+    edge:ClearAllPoints()
+    edge:SetPoint("CENTER", pin.marker, "CENTER", cos(angle) * EDGE_RADIUS, sin(angle) * EDGE_RADIUS)
+end
+
 -- side is where the spot lies off screen, or nil on screen; the box sits inward.
 function V.PlaceBox(pin, side, down)
     local box, marker = pin.box, pin.marker
     local st = STYLES[pin.look.style]
+    -- Off screen the engine pushes the box back inside at a corner.
+    box:SetClampedToScreen(side ~= nil)
     box:ClearAllPoints()
     if side == "right" then
         box:SetPoint("RIGHT", marker, "LEFT", -BOX_GAP, 0)

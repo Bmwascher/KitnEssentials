@@ -39,7 +39,7 @@ local HOLD_Y = 100
 local NEAR_MARGIN = 20
 local ANGLE_STEP = 0.02
 local PIN_STRATA = "LOW"
-local PARTS = { "Icon", "DistanceText", "IconBorder" }
+local PARTS = { "Icon", "DistanceText", "IconBorder", "Arrow" }
 local WAY_COMMAND, WAY_KEY = "/way", "/WAY"
 local DOT = "\194\183"
 
@@ -63,14 +63,14 @@ local look = {}
 local target = {}
 local targetKey
 local ticker, ticks, lastSampleAt = nil, 0, nil
-local partsFrame, attached, offsetFrame
+local partsFrame, attached, attachedParent, offsetFrame
 local holding, holdGen, holdX, holdY, holdStale = false, 0, nil, nil, false
 local holdScale, holdLift
 local inCombat = false
 local travel, arrival, tripStart
 local wasClose, reached, questSounded = false, false, false
 local fadeNear, yardsText = 1, ""
-local lastSide, lastDown, lastClamped, lastWhole, lastScale, lastLift, lastAngle
+local lastSide, lastDown, lastClamped, lastWhole, lastScale, lastLift, lastAngle, lastEdge
 local lastPlace, lastBox, lastStrip, lastTime, lastDim
 local redrawQueued, questEvent, trackOnClose, mapHooked, wayRegistered = false, false, false, false, false
 
@@ -100,7 +100,7 @@ end
 
 local function ForgetDrawn()
     lastSide, lastDown, lastClamped, lastWhole = false, nil, nil, nil
-    lastScale, lastLift, lastAngle = nil, nil, nil
+    lastScale, lastLift, lastAngle, lastEdge = nil, nil, nil, nil
     lastPlace, lastBox, lastStrip = false, false, false
     lastTime, lastDim = false, nil
 end
@@ -251,24 +251,15 @@ local function RideFrame()
     return nil
 end
 
-local function TintArrow()
-    local arrow = partsFrame.Arrow
-    arrow:SetDesaturated(true)
-    arrow:SetVertexColor(look.r, look.g, look.b, 1)
-    arrow:SetAlpha(CombatFactor())
-end
-
--- The game only writes these parts' text and art, never their alpha or color,
+-- The game writes these parts' text, art, place and shown state, never their alpha,
 -- so one write holds until it is restored.
 local function HideGameMarker(frame)
-    if partsFrame ~= frame then
-        for _, key in ipairs(PARTS) do
-            local part = frame[key]
-            if part then part:SetAlpha(0) end
-        end
-        partsFrame = frame
+    if partsFrame == frame then return end
+    for _, key in ipairs(PARTS) do
+        local part = frame[key]
+        if part then part:SetAlpha(0) end
     end
-    TintArrow()
+    partsFrame = frame
 end
 
 local function RestoreGameMarker()
@@ -277,10 +268,6 @@ local function RestoreGameMarker()
         local part = partsFrame[key]
         if part then part:SetAlpha(1) end
     end
-    local arrow = partsFrame.Arrow
-    arrow:SetDesaturated(false)
-    arrow:SetVertexColor(1, 1, 1, 1)
-    arrow:SetAlpha(1)
     partsFrame = nil
 end
 
@@ -303,7 +290,6 @@ local function Repaint()
     V.ApplyLook(pin, look)
     V.ApplyBarLook(bar, look)
     V.ApplyCueLook(cue, look)
-    if partsFrame then TintArrow() end
     ForgetDrawn()
 end
 
@@ -332,7 +318,6 @@ end
 
 local function ApplyCombat()
     local combat = CombatFactor()
-    if partsFrame then partsFrame.Arrow:SetAlpha(combat) end
     if not pin or WP.isPreview then return end
     if holding then
         pin:SetAlpha(combat)
@@ -396,23 +381,27 @@ end
 ---------------------------------------------------------------------------------
 -- Riding and the detached state
 ---------------------------------------------------------------------------------
+-- The pin sits on the navigation frame's own point in both states: on screen the
+-- game's frame sits there too, and off screen the engine holds that point at the
+-- screen edge while the game's frame moves to its oval. The game's frame stays the
+-- parent for its visibility and alpha.
 local function Attach(nav)
     local frame = RideFrame()
-    local anchor = frame or nav
-    offsetFrame = anchor
-    if attached ~= anchor then
-        attached = anchor
-        pin:SetParent(frame or UIParent)
+    local parent = frame or UIParent
+    offsetFrame = nav
+    if attached ~= nav or attachedParent ~= parent then
+        attached, attachedParent = nav, parent
+        pin:SetParent(parent)
         pin:SetFrameStrata(PIN_STRATA)
         pin:ClearAllPoints()
-        pin:SetPoint("CENTER", anchor, "CENTER")
+        pin:SetPoint("CENTER", nav, "CENTER")
     end
     return frame
 end
 
 -- The game hides its marker frame when navigation ends, and a child goes with it.
 local function Detach(x, y)
-    attached = nil
+    attached, attachedParent = nil, nil
     pin:SetParent(UIParent)
     pin:SetFrameStrata(PIN_STRATA)
     pin:ClearAllPoints()
@@ -482,6 +471,7 @@ local function BeginHold()
 
     V.SetDown(pin, false)
     V.SetGround(pin, false)
+    V.SetEdgeArrow(pin, nil)
     V.SetMarkerPose(pin, holdScale or 1, holdLift or 0)
     V.SetArrived(pin, true)
     V.SetLabels(pin, target.name, sub)
@@ -627,6 +617,10 @@ local function Tick()
     if clampChanged then
         lastClamped = clamped
         V.SetGround(pin, target.ground and not clamped)
+        if not clamped then
+            lastEdge = nil
+            V.SetEdgeArrow(pin, nil)
+        end
     end
     local whole = floor(yards + 0.5)
     local wholeChanged = whole ~= lastWhole
@@ -647,12 +641,14 @@ local function Tick()
         end
     end
 
-    if barOn and dx then
-        local angle = atan2(dy, dx)
-        if not lastAngle or abs(angle - lastAngle) > ANGLE_STEP then
-            lastAngle = angle
-            V.SetBarAngle(bar, angle)
-        end
+    local angle = dx and atan2(dy, dx)
+    if barOn and angle and (not lastAngle or abs(angle - lastAngle) > ANGLE_STEP) then
+        lastAngle = angle
+        V.SetBarAngle(bar, angle)
+    end
+    if clamped and angle and (not lastEdge or abs(angle - lastEdge) > ANGLE_STEP) then
+        lastEdge = angle
+        V.SetEdgeArrow(pin, angle)
     end
 
     local place = Rules.ObjectivePlace(db.Objectives, wasClose, target.category == "quest" and reached)
@@ -913,6 +909,7 @@ local function PaintPreview()
     V.SetGround(pin, ground)
     V.SetMarkerPose(pin, 1, ground and GROUND_LIFT or 0)
     V.PlaceBox(pin, state == "Off Screen" and "right" or nil, false)
+    V.SetEdgeArrow(pin, state == "Off Screen" and 0 or nil)
     pin:SetAlpha(1)
     pin.box:SetAlpha(1)
     pin:SetShown(state ~= "Off")

@@ -175,7 +175,7 @@ GUIFrame:RegisterContent("WaypointPin", function(scrollChild, yOffset)
     local hideCheck = GUIFrame:CreateCheckbox(followRow, "Hide the Game's Marker", {
         value = db.HideGameMarker == true,
         callback = Setter("HideGameMarker"),
-        tooltip = "While the pin shows, hides the game's own icon and distance and tints its off-screen arrow.",
+        tooltip = "While the pin shows, hides the game's own icon, distance and off-screen arrow.",
     })
     followRow:AddWidget(hideCheck, 1 / 2)
     manager:Register(hideCheck, "all")
