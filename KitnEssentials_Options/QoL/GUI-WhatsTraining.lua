@@ -108,16 +108,28 @@ GUIFrame:RegisterContent("WhatsTraining", function(scrollChild, yOffset)
     yOffset = cardBars:GetNextOffset()
 
     ----------------------------------------------------------------
-    -- Card 5: Saved Prices
+    -- Card 5: Recipes
+    ----------------------------------------------------------------
+    local cardRecipes = GUIFrame:CreateCard(scrollChild, "Recipes", yOffset)
+    AddBoxRow(cardRecipes, "Recipes Tab in the Professions Window", "RecipesTab",
+        "Adds a tab to the Professions window listing the recipes you have not learned.")
+    AddBoxRow(cardRecipes, "Show Unconfirmed Recipes", "ShowUnconfirmed",
+        "Lists recipes that may be duplicates, seasonal, or not in the game, each with its tag.")
+    yOffset = cardRecipes:GetNextOffset()
+
+    ----------------------------------------------------------------
+    -- Card 6: Saved Prices
     ----------------------------------------------------------------
     local Read = KE.Training and KE.Training.Read
     local cardPrices = GUIFrame:CreateCard(scrollChild, "Saved Prices", yOffset)
     cardPrices:AddLabel((Read and Read.Count() or 0) .. " prices read on this character.")
-    AddButtonRow(cardPrices, "Forget Read Prices", "Returns every price to its ~ estimate until a trainer shows it again.",
+    cardPrices:AddLabel((Read and Read.RecipeCount() or 0) .. " recipes read on this character.")
+    AddButtonRow(cardPrices, "Forget Read Prices",
+        "Returns every price and recipe value to its ~ estimate until a trainer shows it again.",
         function()
             KE:CreatePrompt(
                 "Forget Read Prices",
-                "Forget every price read on this character?",
+                "Forget every price and recipe value read on this character?",
                 false, nil, false, nil, nil, nil, nil,
                 function()
                     if Read then Read.Forget() end
@@ -131,11 +143,11 @@ GUIFrame:RegisterContent("WhatsTraining", function(scrollChild, yOffset)
     yOffset = cardPrices:GetNextOffset()
 
     ----------------------------------------------------------------
-    -- Card 6: Reset
+    -- Card 7: Reset
     ----------------------------------------------------------------
     local cardReset = GUIFrame:CreateCard(scrollChild, "Reset", yOffset)
     local resetButton = AddButtonRow(cardReset, "Reset to Defaults",
-        "Resets these settings. Saved prices, skipped spells and kept ranks stay.", function()
+        "Resets these settings. Saved prices, skipped spells, kept ranks and ignored recipes stay.", function()
             KE:CreatePrompt(
                 "Reset What's Training",
                 "Reset What's Training's settings to their defaults?",
