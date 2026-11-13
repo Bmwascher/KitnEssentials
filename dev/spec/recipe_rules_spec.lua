@@ -385,6 +385,29 @@ describe("Recipe rules", function()
             local row = { spell = 1, tier = "agree", [bad.key] = bad.value }
             assert.is_false(Rules.DataValid({ trainers = {}, rows = { row } }), bad.key)
         end
+        for _, row in ipairs({
+            { name = "a hole between reputation pairs", fields = { rep = { 7, nil, 8, 5 } } },
+            { name = "a hole first in reputation", fields = { rep = { nil, 5, 7, 5 } } },
+            { name = "a hole in the marked factions", fields = { rep = { 7, 5, 8, 5 }, repMarked = { 7, nil, 8 } } },
+            { name = "a hole in the required spells", fields = { ability = { 9, nil, 10 } } },
+            { name = "a hole in the kinds", fields = { kinds = { "vendor", nil, "drop" } } },
+            { name = "a hole in the one-source kinds", fields = { also = { "vendor", nil, "drop" } } },
+            { name = "a hole in the trainer places", fields = { trainers = { 1, nil, 1 } } },
+            { name = "a hole in the teachers", fields = { teachers = { STOP_A, nil, STOP_A } } },
+            { name = "a hole in the vendors", fields = { vendors = { STOP_A, nil, STOP_A } } },
+            { name = "a hole in the quests", fields = { quests = { { 8, "A" }, nil, { 8, "A" } } } },
+            { name = "a hole in the rows", data = { trainers = {}, rows = { whole, nil, whole } } },
+            { name = "a hole first in the rows", data = { trainers = {}, rows = { nil, whole } } },
+            { name = "a hole in the profession's trainers", data = { trainers = { STOP_A, nil, STOP_A }, rows = {} } },
+        }) do
+            local data = row.data
+            if not data then
+                local holed = { spell = 1, tier = "agree" }
+                for key, value in pairs(row.fields) do holed[key] = value end
+                data = { trainers = { STOP_A }, rows = { holed } }
+            end
+            assert.is_false(Rules.DataValid(data), row.name)
+        end
     end)
 
     it("lets a table that waited on combat build only while the tab is on, and leaves other tables alone", function()
