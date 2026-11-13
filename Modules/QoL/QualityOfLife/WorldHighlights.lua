@@ -356,7 +356,8 @@ local function ReadUnable()
     return unable
 end
 
-local function FirstQuestLine(data)
+local function FirstQuestLine(unit)
+    local data = GetTooltipUnit(unit)
     if issecretvalue(data) or type(data) ~= "table" or type(data.lines) ~= "table" then return nil end
     for _, entry in ipairs(data.lines) do
         if not issecretvalue(entry.type) and entry.type == QUEST_LINE and not issecretvalue(entry.leftText) then
@@ -368,7 +369,7 @@ end
 
 local function ReadQuestLine()
     if not GetTooltipUnit then return nil end
-    local ok, text = pcall(FirstQuestLine, GetTooltipUnit(UNIT))
+    local ok, text = pcall(FirstQuestLine, UNIT)
     if not ok then return nil end
     return text
 end
