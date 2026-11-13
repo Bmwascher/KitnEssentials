@@ -123,8 +123,16 @@ end
 ---------------------------------------------------------------------------------
 -- A row's values
 ---------------------------------------------------------------------------------
-local function ForSide(stop, side)
-    return not side or stop[7]:find(side, 1, true) ~= nil
+local STOP_SIDE, QUEST_SIDE = 7, 2
+
+-- Whether a list names entries and none is for the player's side; sideAt is the index
+-- of an entry's side. No side known never reads as the other faction.
+local function NoneForSide(list, sideAt, side)
+    if not side or not list or #list == 0 then return false end
+    for _, entry in ipairs(list) do
+        if entry[sideAt]:find(side, 1, true) then return false end
+    end
+    return true
 end
 
 -- The lowest copper listed by a vendor the player's faction can use. A vendor with
@@ -133,7 +141,7 @@ function Rules.VendorCost(vendors, side)
     local lowest
     for _, stop in ipairs(vendors or NONE) do
         local price = stop[8]
-        if price and ForSide(stop, side) and (not lowest or price < lowest) then lowest = price end
+        if price and Shape.ForFaction(stop, side) and (not lowest or price < lowest) then lowest = price end
     end
     return lowest
 end
@@ -141,13 +149,9 @@ end
 -- Whether every vendor the row names is the other faction's. Placed stops decide; a
 -- row with none has only the one side its other list may give.
 local function OtherFactionOnly(row, side)
-    if not side then return false end
     local vendors = row.vendors
-    if not vendors or #vendors == 0 then return row.vendorSide ~= nil and row.vendorSide ~= side end
-    for _, stop in ipairs(vendors) do
-        if ForSide(stop, side) then return false end
-    end
-    return true
+    if vendors and #vendors > 0 then return NoneForSide(vendors, STOP_SIDE, side) end
+    return side ~= nil and row.vendorSide ~= nil and row.vendorSide ~= side
 end
 Rules.OtherFactionOnly = OtherFactionOnly
 
@@ -328,20 +332,12 @@ function Rules.TrainerNote(row)
     return "Listed at " .. count .. (count == 1 and " trainer" or " trainers") .. Rules.ONE_SOURCE_TAG
 end
 
-local function OnlyOtherFaction(list, index, side)
-    if not side or not list or #list == 0 then return false end
-    for _, entry in ipairs(list) do
-        if entry[index]:find(side, 1, true) then return false end
-    end
-    return true
-end
-
 local function KindsText(row, side)
     local parts = {}
     for _, kind in ipairs(row.kinds or NONE) do
         local word = Rules.KindWord(kind)
         if (kind == "vendor" and OtherFactionOnly(row, side))
-            or (kind == "quest" and OnlyOtherFaction(row.quests, 2, side)) then
+            or (kind == "quest" and NoneForSide(row.quests, QUEST_SIDE, side)) then
             word = word .. " (other faction)"
         end
         parts[#parts + 1] = word
