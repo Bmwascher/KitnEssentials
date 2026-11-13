@@ -448,3 +448,13 @@ describe("Recipe rules", function()
         assert.is_nil(Rules.TrainerSkill({ {}, { skill = "Other" } }, byName))
     end)
 end)
+
+describe("Recipe tab defaults", function()
+    it("turns the tab on and the unconfirmed rows off, on a baseline load only", function()
+        local retail = helpers.loadModule("Core/Defaults.lua")
+        assert.is_nil(retail:GetDefaultDB().profile.WhatsTraining)
+        local db = helpers.loadModule("Core/Defaults.lua", { BASELINE_LOAD = true }):GetDefaultDB().profile.WhatsTraining
+        assert.is_true(db.RecipesTab)
+        assert.is_false(db.ShowUnconfirmed)
+    end)
+end)

@@ -3265,6 +3265,8 @@ if KE.BASELINE_LOAD then
         RankSwap = true,
         Position = { AnchorFrom = "CENTER", AnchorTo = "CENTER", XOffset = -300, YOffset = 0 },
         ToastPosition = { AnchorFrom = "TOP", AnchorTo = "TOP", XOffset = 0, YOffset = -140 },
+        RecipesTab = true,
+        ShowUnconfirmed = false,
     }
 end
 
