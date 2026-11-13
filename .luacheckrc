@@ -141,7 +141,7 @@ read_globals = {
     -- Trainer
     "ClassTrainerFrame", "ClassTrainerTrainButton",
     "GetTrainerServiceInfo", "GetTrainerServiceCost", "GetNumTrainerServices",
-    "BuyTrainerService", "IsTradeskillTrainer",
+    "BuyTrainerService", "IsTradeskillTrainer", "GetTrainerServiceSkillReq", "C_Reputation",
     "C_Trainer", "C_PetInfo", "PlaceAction", "GetActionInfo", "InputUtil", "CreateVector2D",
 
     -- Enums and constants

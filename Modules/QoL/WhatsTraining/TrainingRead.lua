@@ -74,6 +74,7 @@ function Read.Run()
     local services = Read.Services()
     local byKey = T.classData and Rules.SpellsByKey(T.classData.spells, T.NameOf)
     T.atProfession = IsTradeskillTrainer ~= nil and IsTradeskillTrainer() == true
+    if T.atProfession then T.Recipes.ReadTrainer(services) end
     if byKey and not T.atProfession and Rules.ReadPrices(services, byKey, T.Store().prices) then
         T.module:RebuildPlan()
     end
@@ -107,4 +108,5 @@ function Read.Forget()
     T.Store().recipeReads = {}
     T.module:RebuildPlan()
     T.Panel.QueueDraw()
+    T.Recipes.QueueDraw()
 end
