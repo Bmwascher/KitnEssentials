@@ -74,6 +74,10 @@
     <Script file="QoL\Automation\MerchantPages.lua" />
     <Script file="Skinning\DarkTheme\ColorPicker.lua" />
     <Script file="QoL\QualityOfLife\MoveFrames.lua" />
+    <Script file="QoL\QualityOfLife\WorldHighlightsRules.lua" />
+    <Script file="QoL\QualityOfLife\WorldHighlightsEffects.lua" />
+    <Script file="QoL\QualityOfLife\WorldHighlightsNodes.lua" />
+    <Script file="QoL\QualityOfLife\WorldHighlights.lua" />
     <Script file="Skinning\DarkTheme\RaidControl.lua" />
     <Script file="QoL\QualityOfLife\RareAlert.lua" />
     <Script file="QoL\QualityOfLife\RareAlertRules.lua" />

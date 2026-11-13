@@ -72,6 +72,13 @@ local Defaults = {
         -- in, so a reload inside it keeps them. No profile switch touches it.
         KickMarkers = {},
 
+        -- What World Highlights wrote to account-wide CVars, so any character can
+        -- restore them. No profile switch touches it.
+        WorldHighlights = {
+            records = {},
+            interactSet = false,
+        },
+
         -- Tool preferences, not module settings: they describe how edit mode
         -- behaves, so they sit beside the other account-wide entries here
         -- rather than in a profile. A per-profile grid would mean switching
@@ -1748,6 +1755,28 @@ local Defaults = {
         SpellAlerts = {
             Enabled = false,
             EnabledSpecs = {},  -- nil/missing = ON, false = OFF (per global spec ID)
+        },
+
+        WorldHighlights = {
+            Enabled = false,
+            Show = {
+                herb = true, ore = true, quest = true, chest = true,
+                corpse = true, giver = true, bobber = true,
+            },
+            Effect = {
+                herb = "sparkles", ore = "sparkles", quest = "sparkles", chest = "sparkles",
+                corpse = "sparkles", giver = "sparkles", bobber = "sparkles",
+            },
+            HideGiverBar = false,
+            KeepQuestSparkle = true,
+            Size = 100,
+            Brightness = 100,
+            ShowLine = true,
+            HideLocked = false,
+            LookFor = "2",  -- SoftTargetInteractArc: 0 straight ahead, 1 in front, 2 all around
+            EffectHeight = 0,
+            PlaySound = false,
+            SoundFile = "None",
         },
 
         ReadyCheckConsumables = {
