@@ -140,6 +140,8 @@ local FOREVER_ALLOWED = {
     SecondaryStats = true,
     GroupTools = true,
     ReadyCheckConsumables = true,
+    -- World Highlights exists only on this client; see FOREVER_ONLY.
+    WorldHighlights = true,
     Campfire = true,
     WorldMarkerCycler = true,
     RareAlert = true,
@@ -210,6 +212,7 @@ local FOREVER_ONLY = {
     SkinRestedXPWindow = true,
     WhatsTraining = true,
     ForeverOnlyProbe = true,
+    WorldHighlights = true,
     Campfire = true,
     Scout = true,
     RareAlert = true,

@@ -162,6 +162,7 @@ read_globals = {
     "UnitPVPName", "UnitRealmRelationship", "UnitIsAFK", "UnitIsDND",
     "GetCreatureDifficultyColor",
     "UnitGUID", "UnitExists", "UnitIsDead", "UnitIsUnit", "UnitTokenFromGUID",
+    "UnitIsGameObject", "UnitIsInInteractRange", "SetUnitCursorTexture", "CanLootUnit",
     "UnitAttackSpeed", "IsPlayerMoving", "GetNetStats",
     "UnitGroupRolesAssigned",
     "UnitGetTotalAbsorbs",
