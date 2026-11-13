@@ -143,10 +143,9 @@ local function TrySet(name, value)
     return ok and set == true
 end
 
--- Returns true when the run must wait for combat to end. A writer that answers
--- inside SetCVar is noted by the handler, but the record set here replaces that
--- note, so a kept CVar is read back after the run and such an answer is noted and
--- queued again: a record without moved always matches the value it wrote.
+-- Returns true when the run must wait for combat to end. The record set here
+-- replaces any note the CVAR_UPDATE handler made during SetCVar, so a kept CVar is
+-- read back afterward and another writer's answer is noted and queued again.
 local function RunOne(store, cvar, wanted)
     local record, pending = Rules.RunCVar(store.records[cvar], C_CVar.GetCVar(cvar), wanted, InCombatLockdown(),
         function(value) return TrySet(cvar, value) end)
@@ -254,14 +253,11 @@ function WH:OnFishingEnd()
     end
 end
 
--- A later enable moves the generation, which cancels a restore still waiting
--- for combat or a fishing session to end. A restore during a session would read
--- its value as a player change, and its release would lose the player's value.
--- Any rival running now or when it comes due leaves the records for the first login
--- after it is gone: a rival's backup may hold this module's value, and dropping the
--- record would leave that backup as the only copy. It waits a frame past combat's
--- end: a rival switched off in combat restores from that event or from the login
--- event, and this restore must land after that one.
+-- A later enable moves the generation, which cancels a restore still waiting for
+-- combat or a fishing session; a restore during a session would save the session's
+-- value as the player's. While a rival runs, the records wait for the first login
+-- after it is gone, because its backup may hold this module's value. The frame past
+-- combat's end lets a rival switched off in combat restore first.
 function WH:RestoreSoon()
     restoreGen = restoreGen + 1
     local gen = restoreGen
@@ -884,11 +880,10 @@ function WH:OnUnitLoot(_, guid)
     self:Evaluate()
 end
 
--- One run for every kept change in a frame, each CVar set back at most KEEP_LIMIT
--- times per session or enable: a count reset by any apply would let a writer that
--- answers each apply keep going. Only a record that still holds an outside change
--- spends a count. The change was noted when it came, so a run that defers in
--- lockdown, or one past the limit, still leaves the latest value to restore.
+-- One run per frame for every kept change. Each CVar is set back at most KEEP_LIMIT
+-- times per session or enable: a count reset by each apply would let a writer that
+-- answers every apply keep going. The change was noted when it came, so a run that
+-- defers in lockdown or passes the limit still leaves the latest value to restore.
 local function KeepFlush()
     keepQueued = false
     if not (WH:IsEnabled() and WH.db.Enabled) or WH.standingBy or WH:HoldForRival() or IsInInstance() then

@@ -39,7 +39,6 @@ local OBJECT_ICONS = {
     bobber = "Interface\\Icons\\Trade_Fishing",
 }
 
--- A 16 px game icon before the object's name.
 local function ObjectLabel(object)
     local icon = OBJECT_ICONS[object.key]
     if icon then return "|T" .. icon .. ":16:16|t " .. object.name end
@@ -111,7 +110,6 @@ local function NewPreviewKit(holder)
         host.captions[i] = caption
     end
     host:SetScript("OnSizeChanged", LayOutPreview)
-    -- Runs only while the player is reading this tab.
     host:SetScript("OnShow", function()
         host.pending = 0
         host:SetScript("OnUpdate", DrivePreview)
@@ -224,7 +222,6 @@ GUIFrame:RegisterContent("WorldHighlights", function(scrollChild, yOffset)
 
     yOffset = card1:GetNextOffset()
 
-    -- A disabled module shows only this card: its switch and description.
     if db.Enabled == false then return yOffset end
 
     ----------------------------------------------------------------
