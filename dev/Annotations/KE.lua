@@ -1378,6 +1378,9 @@ function KE:GetRunningRival(moduleName, env) end
 ---@return string label what the player calls this addon
 function KE:GetConflictAddonLabel(addonName) end
 
+---@return table nodes object ID to { category, skill needed }
+function KE.GetWorldHighlightsNodes() end
+
 --- Rescans and raises any outstanding conflict prompts.
 function KE:ScanAddonConflicts() end
 
