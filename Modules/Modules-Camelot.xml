@@ -89,6 +89,7 @@
     <Script file="QoL\Scout\ScoutRules.lua" />
     <Script file="QoL\Scout\Scout.lua" />
     <Script file="QoL\WhatsTraining\TrainingRules.lua" />
+    <Script file="QoL\WhatsTraining\RecipeRules.lua" />
     <Script file="QoL\WhatsTraining\TrainingRead.lua" />
     <Script file="QoL\WhatsTraining\TrainingWaypoints.lua" />
     <Script file="QoL\WhatsTraining\TrainingRankSwap.lua" />

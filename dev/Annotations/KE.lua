@@ -216,6 +216,7 @@ function KE_Context:UnsubscribeSpec(key) end
 ---@field ScoutRules table
 ---@field ScoutData table
 ---@field TrainingRules table
+---@field RecipeRules table
 ---@field Training table
 ---@field TrainingOwnsTrainer fun(): boolean
 ---@field DataSources table<string, string>

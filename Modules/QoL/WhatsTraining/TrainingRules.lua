@@ -108,6 +108,8 @@ function Rules.RouteDataValid(data)
     return type(data) == "table" and type(data.capitals) == "table" and AllRows(data.npcs, NpcValid)
 end
 
+Rules.ListOf, Rules.AllRows, Rules.NpcValid = ListOf, AllRows, NpcValid
+
 ---------------------------------------------------------------------------------
 -- Trainer services
 ---------------------------------------------------------------------------------
