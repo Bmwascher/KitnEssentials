@@ -34,6 +34,8 @@ function T.Store()
     store.prices = store.prices or {}
     store.skipped = store.skipped or {}
     store.kept = store.kept or {}
+    store.recipeReads = store.recipeReads or {}
+    store.recipeIgnored = store.recipeIgnored or {}
     return store
 end
 
@@ -94,8 +96,15 @@ function Read.Count()
     return count
 end
 
+function Read.RecipeCount()
+    local count = 0
+    for _ in pairs(T.Store().recipeReads) do count = count + 1 end
+    return count
+end
+
 function Read.Forget()
     T.Store().prices = {}
+    T.Store().recipeReads = {}
     T.module:RebuildPlan()
     T.Panel.QueueDraw()
 end
