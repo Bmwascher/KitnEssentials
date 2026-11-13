@@ -353,6 +353,11 @@ describe("Recipe rules", function()
             { name = "no rows", data = { trainers = {} }, want = false },
             { name = "no trainers", data = { rows = {} }, want = false },
             { name = "a bad trainer", data = { trainers = { { 1 } }, rows = {} }, want = false },
+            { name = "a trainer with a price that is no number",
+                data = { trainers = { { 1, 2, 3, "N", "Listed trainer", false, "A", "x" } }, rows = {} }, want = false },
+            { name = "a trainer and a teacher with a price",
+                data = { trainers = { { 1, 2, 3, "N", "Listed trainer", false, "A", 90 } }, rows = { { spell = 1, tier = "agree",
+                    teachers = { { 1, 2, 3, "N", "Listed teacher", false, "A", 90 } } } } }, want = true },
             { name = "no spell", data = { trainers = {}, rows = { { tier = "agree" } } }, want = false },
             { name = "no tier", data = { trainers = {}, rows = { { spell = 1 } } }, want = false },
             { name = "an unknown tier", data = { trainers = {}, rows = { { spell = 1, tier = "verified" } } }, want = false },
@@ -373,6 +378,8 @@ describe("Recipe rules", function()
             { key = "vendorSide", value = 1 }, { key = "vendorSide", value = "AH" },
             { key = "vendors", value = { { 1, 2, 3, "N", "Listed vendor", false, "A", "x" } } },
             { key = "vendors", value = { { 1, 2, 3, "N", "Listed vendor", false, "A", 0 } } },
+            { key = "teachers", value = { { 1, 2, 3, "N", "Listed teacher", false, "A", "x" } } },
+            { key = "teachers", value = { { 1, 2, 3, "N", "Listed teacher", false, "A", 0 } } },
             { key = "quests", value = { { "x", "A" } } }, { key = "quests", value = { { 8, 1 } } },
         }) do
             local row = { spell = 1, tier = "agree", [bad.key] = bad.value }

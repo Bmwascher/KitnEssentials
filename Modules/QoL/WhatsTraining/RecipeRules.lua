@@ -82,7 +82,9 @@ local function AbilityValid(ability)
     return ability == nil or (Shape.ListOf(ability, "number") and #ability > 0)
 end
 
-local function VendorValid(stop)
+-- The generator may write a listed price last on any stop: a vendor's, a teacher's
+-- or a trainer's.
+local function StopValid(stop)
     if not Shape.NpcValid(stop) then return false end
     return stop[8] == nil or (type(stop[8]) == "number" and stop[8] > 0)
 end
@@ -100,8 +102,8 @@ local function RowValid(row)
     end
     if row.vendorSide ~= nil and not ONE_SIDE[row.vendorSide] then return false end
     return OptionalList(row.kinds, "string") and OptionalList(row.also, "string") and RepValid(row)
-        and AbilityValid(row.ability) and OptionalList(row.trainers, "number") and OptionalRows(row.teachers, Shape.NpcValid)
-        and OptionalRows(row.vendors, VendorValid) and OptionalRows(row.quests, QuestValid)
+        and AbilityValid(row.ability) and OptionalList(row.trainers, "number") and OptionalRows(row.teachers, StopValid)
+        and OptionalRows(row.vendors, StopValid) and OptionalRows(row.quests, QuestValid)
 end
 
 local function PlacesInRange(rows, count)
@@ -116,7 +118,7 @@ end
 -- A source that builds can still hold a field no later rule can read, an optional
 -- one included, so this accepts exactly what the generator writes.
 function Rules.DataValid(data)
-    return type(data) == "table" and Shape.AllRows(data.rows, RowValid) and Shape.AllRows(data.trainers, Shape.NpcValid)
+    return type(data) == "table" and Shape.AllRows(data.rows, RowValid) and Shape.AllRows(data.trainers, StopValid)
         and PlacesInRange(data.rows, #data.trainers)
 end
 
