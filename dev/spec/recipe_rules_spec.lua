@@ -717,6 +717,7 @@ describe("Recipe data rules", function()
         end
 
         local otherFaction = { spell = 5, reputation = { 8, 5, "ns.L.FACTION_8" } }
+        local function wordFor7(standing) return { spell = 5, reputation = { 7, standing, "ns.L.FACTION_7" } } end
         for _, row in ipairs({
             { name = "the lower standing of two items",
                 sparse = { { id = 50, faction = 7, rep = 5 }, { id = 51, faction = 7, rep = 3 } }, want = { 7, 4 } },
@@ -729,6 +730,14 @@ describe("Recipe data rules", function()
             { name = "that item first, for a faction", sparse = { { id = 50 }, { id = 51, faction = 7, rep = 5 } } },
             { name = "a faction only the second table names still adds", b = otherFaction,
                 sparse = { { id = 50, faction = 7, rep = 5 }, { id = 51 } }, want = { 8, 5 }, marked = { 8 } },
+            { name = "the second table's word above the easiest item gives way", b = wordFor7(6),
+                sparse = { { id = 50, faction = 7, rep = 5 }, { id = 51, faction = 7, rep = 3 } }, want = { 7, 4 } },
+            { name = "that word, the other order", b = wordFor7(6),
+                sparse = { { id = 50, faction = 7, rep = 3 }, { id = 51, faction = 7, rep = 5 } }, want = { 7, 4 } },
+            { name = "a word below the easiest item stands", b = wordFor7(3),
+                sparse = { { id = 50, faction = 7, rep = 5 }, { id = 51, faction = 7, rep = 3 } }, want = { 7, 3 }, marked = { 7 } },
+            { name = "a word on items that agree stands", b = wordFor7(8),
+                sparse = { { id = 50, faction = 7, rep = 5 }, { id = 51, faction = 7, rep = 5 } }, want = { 7, 8 }, marked = { 7 } },
         }) do
             local repClient = recipeClient({ teach = twoTeach, factions = { 7, 8 }, sparse = row.sparse })
             local repOut = Derive.RecipeRow(171, 5, nil, row.b, repClient)

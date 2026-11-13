@@ -510,10 +510,12 @@ end
 -- not state. Each teaching item is a way to learn the recipe, so the client's part
 -- is the easiest item's: none when an item requires no faction, else each faction
 -- at its lowest standing. The client names the faction and the second table the
--- standing word; a faction only the second table names is another way to meet the
--- same requirement, as when each side has its own.
+-- standing word. Where the items state several standings for a faction, nothing
+-- ties that word to one item, so it stands only at or below the easiest item's.
+-- A faction only the second table names is another way to meet the same
+-- requirement, as when each side has its own.
 local function RecipeRep(b, inClient, client)
-    local words, order, byFaction, clientSays = {}, {}, {}, {}
+    local words, order, byFaction, clientSays, several = {}, {}, {}, {}, {}
     local listed = b and b.reputation or NONE
     for i = 1, #listed, 3 do words[listed[i]] = listed[i + 1] end
     local function Add(faction, reaction)
@@ -529,9 +531,14 @@ local function RecipeRep(b, inClient, client)
             break
         end
         local lowest = clientSays[info.faction]
+        if lowest and info.reaction ~= lowest then several[info.faction] = true end
         if not lowest or info.reaction < lowest then clientSays[info.faction] = info.reaction end
     end
-    for faction, reaction in pairs(clientSays) do Add(faction, words[faction] or reaction) end
+    for faction, reaction in pairs(clientSays) do
+        local standing = words[faction] or reaction
+        if several[faction] and standing > reaction then standing = reaction end
+        Add(faction, standing)
+    end
     for i = 1, #listed, 3 do Add(listed[i], listed[i + 1]) end
     if #order == 0 then return nil end
     sort(order)
