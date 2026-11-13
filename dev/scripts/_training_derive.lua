@@ -507,9 +507,11 @@ local function RecipeVendorSide(b)
 end
 
 -- Pairs of faction and standing, and the factions whose standing the client does
--- not state. The client names the faction and the second table the standing word;
--- a faction only the second table names is another way to meet the same
--- requirement, as when each side has its own.
+-- not state. Each teaching item is a way to learn the recipe, so the client's part
+-- is the easiest item's: none when an item requires no faction, else each faction
+-- at its lowest standing. The client names the faction and the second table the
+-- standing word; a faction only the second table names is another way to meet the
+-- same requirement, as when each side has its own.
 local function RecipeRep(b, inClient, client)
     local words, order, byFaction, clientSays = {}, {}, {}, {}
     local listed = b and b.reputation or NONE
@@ -522,11 +524,14 @@ local function RecipeRep(b, inClient, client)
     end
     for _, item in ipairs(inClient) do
         local info = client.items[item]
-        if info.faction ~= 0 then
-            clientSays[info.faction] = clientSays[info.faction] or info.reaction
-            Add(info.faction, words[info.faction] or info.reaction)
+        if info.faction == 0 then
+            clientSays = {}
+            break
         end
+        local lowest = clientSays[info.faction]
+        if not lowest or info.reaction < lowest then clientSays[info.faction] = info.reaction end
     end
+    for faction, reaction in pairs(clientSays) do Add(faction, words[faction] or reaction) end
     for i = 1, #listed, 3 do Add(listed[i], listed[i + 1]) end
     if #order == 0 then return nil end
     sort(order)
@@ -539,11 +544,14 @@ local function RecipeRep(b, inClient, client)
     return rep, #marked > 0 and marked or nil
 end
 
+-- The level the easiest teaching item requires. An item that requires none is a way
+-- to learn the recipe at any level, so the row requires none.
 local function RecipeLevel(inClient, client)
     local lowest
     for _, item in ipairs(inClient) do
         local level = client.items[item].level
-        if level > 0 and (not lowest or level < lowest) then lowest = level end
+        if level <= 0 then return nil end
+        if not lowest or level < lowest then lowest = level end
     end
     return lowest
 end

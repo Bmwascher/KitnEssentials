@@ -695,6 +695,40 @@ describe("Recipe data rules", function()
             assert.same(row.want, Derive.RecipeRow(171, 5, nil, nil, abilityClient).ability, row.name)
         end
 
+        for _, row in ipairs({
+            { name = "one item", teach = oneTeach, sparse = { { id = 50, level = 20 } }, want = 20 },
+            { name = "the lower of two", teach = twoTeach,
+                sparse = { { id = 50, level = 20 }, { id = 51, level = 10 } }, want = 10 },
+            { name = "the lower of two, the other order", teach = twoTeach,
+                sparse = { { id = 50, level = 10 }, { id = 51, level = 20 } }, want = 10 },
+            { name = "an item with no level is a way without", teach = twoTeach,
+                sparse = { { id = 50, level = 20 }, { id = 51 } } },
+            { name = "that item first", teach = twoTeach, sparse = { { id = 50 }, { id = 51, level = 20 } } },
+        }) do
+            local levelClient = recipeClient({ teach = row.teach, sparse = row.sparse })
+            assert.equals(row.want, Derive.RecipeRow(171, 5, nil, nil, levelClient).level, row.name)
+        end
+
+        local otherFaction = { spell = 5, reputation = { 8, 5, "ns.L.FACTION_8" } }
+        for _, row in ipairs({
+            { name = "the lower standing of two items",
+                sparse = { { id = 50, faction = 7, rep = 5 }, { id = 51, faction = 7, rep = 3 } }, want = { 7, 4 } },
+            { name = "the lower standing, the other order",
+                sparse = { { id = 50, faction = 7, rep = 3 }, { id = 51, faction = 7, rep = 5 } }, want = { 7, 4 } },
+            { name = "two factions are two ways",
+                sparse = { { id = 50, faction = 8, rep = 3 }, { id = 51, faction = 7, rep = 3 } }, want = { 7, 4, 8, 4 } },
+            { name = "an item with no faction is a way without",
+                sparse = { { id = 50, faction = 7, rep = 5 }, { id = 51 } } },
+            { name = "that item first, for a faction", sparse = { { id = 50 }, { id = 51, faction = 7, rep = 5 } } },
+            { name = "a faction only the second table names still adds", b = otherFaction,
+                sparse = { { id = 50, faction = 7, rep = 5 }, { id = 51 } }, want = { 8, 5 }, marked = { 8 } },
+        }) do
+            local repClient = recipeClient({ teach = twoTeach, factions = { 7, 8 }, sparse = row.sparse })
+            local repOut = Derive.RecipeRow(171, 5, nil, row.b, repClient)
+            assert.same(row.want, repOut.rep, row.name)
+            assert.same(row.marked, repOut.repMarked, row.name)
+        end
+
         local void = Derive.RecipeRow(171, 5, {
             spell = 5, source = "vendor", recipe = 99, vendors = { { 1, "Ann", "A", 1457, 58.4, 14.4, 100 } },
             quests = { { id = 11 } },

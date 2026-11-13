@@ -362,7 +362,7 @@ rows = {
 { spell = 19065, skill = 250, exact = true, creates = 15092, item = 15739, kinds = { "drop" }, tier = "agree" },
 { spell = 19066, skill = 250, exact = true, creates = 15071, item = 15740, kinds = { "vendor" }, listPrice = 16000, ability = { 10660 }, vendors = { { 1452, 61.2, 37.2, "Qia", "Listed vendor", false, "AH" } }, tier = "agree" },
 { spell = 19067, skill = 250, exact = true, creates = 15057, item = 15741, kinds = { "vendor" }, listPrice = 16000, ability = { 10658 }, vendors = { { 1422, 43, 84.2, "Leonard Porter", "Listed vendor", false, "A" }, { 1420, 83.2, 69.6, "Werg Thickblade", "Listed vendor", false, "H" } }, tier = "agree" },
-{ spell = 19068, skill = 250, exact = true, creates = 15064, item = 15742, kinds = { "drop" }, also = { "vendor" }, listPrice = 16000, ability = { 10660 }, rep = { 576, 5 }, tier = "agree" },
+{ spell = 19068, skill = 250, exact = true, creates = 15064, item = 15742, kinds = { "drop" }, also = { "vendor" }, listPrice = 16000, ability = { 10660 }, tier = "agree" },
 { spell = 446183, skill = 250, oneSkill = true, creates = 220747, tier = "none" },
 { spell = 446185, skill = 250, oneSkill = true, creates = 220742, tier = "none" },
 { spell = 446186, skill = 250, oneSkill = true, creates = 220743, tier = "none" },
