@@ -12,6 +12,13 @@
 --       replacedBy and the client disagree
 --   ClassSource, RouteSource    the source lines for a stored table
 --   Check(files, read, matches)    the paths whose text is not their lines
+--   RecipeClient(tables, num)    the client tables a recipe row needs, as lookups
+--   RecipeRow(skill, spell, a, b, client, held, npcs)    one merged recipe row;
+--       npcs holds the profession's trainer places and rank teachers
+--   RecipeRows(skill, tableA, rowsB, client, holds)    one profession's rows, sorted,
+--       and a report of tier counts, held ids no input holds and ids with no skill line
+--   RecipeTrainers(tableA)    a profession's trainers as stops, and each input index's place
+--   RecipeSource(trainers, rows, build)    the source lines for a profession's table
 --
 -- inputs holds spellsA[class] rows { level, id, cost, needs, quest, talent }, and
 -- replacedBy, read only by ReplacedCheck,
@@ -356,6 +363,428 @@ function M.Check(files, read, matches)
         if not text or not matches(text, file.lines) then failed[#failed + 1] = file.path end
     end
     return failed
+end
+
+---------------------------------------------------------------------------------
+-- Recipes
+---------------------------------------------------------------------------------
+M.RECIPE_TIERS = {
+    "duplicate", "seasonal", "conflict", "agree", "oneB", "oneA", "onlyA", "auto", "item", "absent", "none",
+}
+
+local NONE = {}
+local EFFECT_CREATE_ITEM = "24"
+local TRIGGER_ON_LEARN = 6
+local AUTO_METHODS = { [1] = true, [3] = true }
+local STOP_SIDES = { A = "A", H = "H", AH = "AH", ["-"] = "AH" }
+local FACTION_SIDES = { Alliance = "A", Horde = "H" }
+
+function M.RecipeClient(tables, num)
+    local client = {
+        creates = {}, taughtBy = {}, teaches = {}, items = {}, inItem = {}, abilities = {}, factions = {},
+    }
+    for _, r in ipairs(tables.SpellEffect) do
+        local item = num(r.EffectItemType)
+        if r.Effect == EFFECT_CREATE_ITEM and item ~= 0 then
+            local spell = num(r.SpellID)
+            if not client.creates[spell] or item < client.creates[spell] then client.creates[spell] = item end
+        end
+    end
+    local learned = {}
+    for _, r in ipairs(tables.ItemEffect) do
+        if num(r.TriggerType) == TRIGGER_ON_LEARN then learned[r.ID] = num(r.SpellID) end
+    end
+    for _, r in ipairs(tables.ItemXItemEffect) do
+        local spell = learned[r.ItemEffectID]
+        if spell then
+            local item = num(r.ItemID)
+            local list = client.taughtBy[spell] or {}
+            client.taughtBy[spell] = list
+            list[#list + 1] = item
+            client.teaches[item] = client.teaches[item] or {}
+            client.teaches[item][spell] = true
+        end
+    end
+    for _, list in pairs(client.taughtBy) do sort(list) end
+    for _, r in ipairs(tables.ItemSparse) do
+        client.items[num(r.ID)] = {
+            rank = num(r.RequiredSkillRank), level = num(r.RequiredLevel), ability = num(r.RequiredAbility),
+            price = num(r.BuyPrice),
+            faction = num(r.MinFactionID), reaction = num(r.MinReputation) + 1,
+        }
+    end
+    for _, r in ipairs(tables.Item) do client.inItem[num(r.ID)] = true end
+    for _, r in ipairs(tables.SkillLineAbility) do
+        local spell, skill = num(r.Spell), num(r.SkillLine)
+        local lines = client.abilities[spell] or {}
+        client.abilities[spell] = lines
+        lines[skill] = lines[skill] or AUTO_METHODS[num(r.AcquireMethod)] or false
+    end
+    for _, r in ipairs(tables.Faction) do client.factions[num(r.ID)] = true end
+    return client
+end
+
+-- The kinds a row of the first table names, and whether the row is void: its recipe
+-- item teaches some other spell, so what it says about getting the recipe cannot be
+-- trusted. Its skill describes the spell, so RecipeRow keeps that, under its mark.
+local function KindsA(row, spell, client)
+    if not row then return {}, false end
+    if row.recipe and not (client.teaches[row.recipe] and client.teaches[row.recipe][spell]) then return {}, true end
+    local kinds = {}
+    if row.source and row.source ~= "unknown" then kinds[row.source == "teacher" and "trainer" or row.source] = true end
+    if row.quest or row.quests then kinds.quest = true end
+    return kinds, false
+end
+
+local function KindsB(row)
+    local kinds = {}
+    if not row then return kinds end
+    for _, kind in ipairs(row.source or NONE) do kinds[kind] = true end
+    if row.autoLearned then kinds.auto = true end
+    if (row.cost or 0) > 0 then kinds.trainer = true end
+    return kinds
+end
+
+local function RecipeTier(skillId, spell, b, kindsA, kindsB, shared, taught, inClient, client, held)
+    if held then return held end
+    if next(kindsA) and next(kindsB) and not next(shared) then return "conflict" end
+    if next(shared) then return "agree" end
+    if next(kindsB) then return "oneB" end
+    if next(kindsA) then return b and "oneA" or "onlyA" end
+    local lines = client.abilities[spell]
+    if lines and lines[skillId] then return "auto" end
+    if #inClient > 0 then return "item" end
+    if #taught > 0 then return "absent" end
+    return "none"
+end
+
+-- skill, exact, several, oneSkill
+local function RecipeSkill(a, b, inClient, client, onTrainer)
+    local ranks, seen = {}, {}
+    for _, item in ipairs(inClient) do
+        local rank = client.items[item].rank
+        if rank > 0 and not seen[rank] then
+            seen[rank] = true
+            ranks[#ranks + 1] = rank
+        end
+    end
+    if #ranks > 0 and not onTrainer then
+        sort(ranks)
+        return ranks[1], true, #ranks > 1 or nil, nil
+    end
+    local fromA, fromB = a and a.skill, b and b.skill
+    if onTrainer then return fromB or fromA, nil, nil, nil end
+    if fromA and fromB then
+        if fromA == fromB then return fromA, nil, nil, nil end
+        return nil, nil, nil, nil
+    end
+    local one = fromA or fromB
+    return one, nil, nil, one and true or nil
+end
+
+-- A trainer's price. A vendor's copper stays on its stop, since which vendor counts
+-- depends on the player's faction.
+local function RecipeCost(a, b)
+    if b and (b.cost or 0) > 0 then return b.cost end
+    if a and (a.cost or 0) > 0 then return a.cost end
+    return nil
+end
+
+local function RecipeFavor(b)
+    local favor = b and b.merchantFavor
+    return type(favor) == "number" and favor > 0 and favor or nil
+end
+
+-- The one faction the second table's vendors share, for a row with no placed vendor.
+local function RecipeVendorSide(b)
+    local side
+    for _, vendor in ipairs(b and b.vendors or NONE) do
+        local this = FACTION_SIDES[vendor.faction]
+        if not this or (side and side ~= this) then return nil end
+        side = this
+    end
+    return side
+end
+
+-- Pairs of faction and standing, and the factions whose standing the client does
+-- not state. The client names the faction and the second table the standing word;
+-- a faction only the second table names is another way to meet the same
+-- requirement, as when each side has its own.
+local function RecipeRep(b, inClient, client)
+    local words, order, byFaction, clientSays = {}, {}, {}, {}
+    local listed = b and b.reputation or NONE
+    for i = 1, #listed, 3 do words[listed[i]] = listed[i + 1] end
+    local function Add(faction, reaction)
+        if client.factions[faction] and not byFaction[faction] then
+            byFaction[faction] = reaction
+            order[#order + 1] = faction
+        end
+    end
+    for _, item in ipairs(inClient) do
+        local info = client.items[item]
+        if info.faction ~= 0 then
+            clientSays[info.faction] = clientSays[info.faction] or info.reaction
+            Add(info.faction, words[info.faction] or info.reaction)
+        end
+    end
+    for i = 1, #listed, 3 do Add(listed[i], listed[i + 1]) end
+    if #order == 0 then return nil end
+    sort(order)
+    local rep, marked = {}, {}
+    for _, faction in ipairs(order) do
+        rep[#rep + 1] = faction
+        rep[#rep + 1] = byFaction[faction]
+        if byFaction[faction] ~= clientSays[faction] then marked[#marked + 1] = faction end
+    end
+    return rep, #marked > 0 and marked or nil
+end
+
+local function RecipeLevel(inClient, client)
+    local lowest
+    for _, item in ipairs(inClient) do
+        local level = client.items[item].level
+        if level > 0 and (not lowest or level < lowest) then lowest = level end
+    end
+    return lowest
+end
+
+-- The spells the client requires to use the row's items. An item that requires none
+-- is a way to learn the recipe without one, so the row requires none.
+local function RecipeAbility(inClient, client)
+    local list, seen = {}, {}
+    for _, item in ipairs(inClient) do
+        local ability = client.items[item].ability
+        if ability == 0 then return nil end
+        if not seen[ability] then
+            seen[ability] = true
+            list[#list + 1] = ability
+        end
+    end
+    if #list == 0 then return nil end
+    sort(list)
+    return list
+end
+
+-- The client's price on the row's teaching items, the lowest of several. Zero is none.
+local function RecipeListPrice(inClient, client)
+    local lowest
+    for _, item in ipairs(inClient) do
+        local price = client.items[item].price
+        if price > 0 and (not lowest or price < lowest) then lowest = price end
+    end
+    return lowest
+end
+
+-- The stop shape of the route table, so the same nearest-stop rule reads both, with a
+-- listed price last, and each input index's place among the stops, since one with no
+-- position is left out.
+local function RecipeStops(list, note)
+    local stops, place = {}, {}
+    for index, entry in ipairs(list or NONE) do
+        if type(entry[2]) == "string" and type(entry[4]) == "number" and entry[4] > 0 and type(entry[5]) == "number"
+            and type(entry[6]) == "number" then
+            local price = type(entry[7]) == "number" and entry[7] > 0 and entry[7] or nil
+            stops[#stops + 1] = { entry[4], entry[5], entry[6], entry[2], note, false, STOP_SIDES[entry[3]] or "AH", price }
+            place[index] = #stops
+        end
+    end
+    return stops, place
+end
+
+-- The teachers a table names under its ranks, separate from its ordinary trainers.
+local function RecipeTeachers(tableA)
+    local list = {}
+    for _, rank in ipairs(tableA and tableA.ranks or NONE) do
+        for _, entry in ipairs(rank.teachers or NONE) do list[#list + 1] = entry end
+    end
+    return (RecipeStops(list, "Listed teacher"))
+end
+
+-- The places of the trainers a row names. Nil means it names none, and empty means
+-- none it names has a position.
+local function TrainerPlaces(valid, place)
+    if not (valid and valid.t and place) then return nil end
+    local places = {}
+    for _, index in ipairs(valid.t) do
+        if place[index] then places[#places + 1] = place[index] end
+    end
+    return places
+end
+
+local function RecipeQuests(a, b)
+    local out = {}
+    if b and b.quests then
+        for _, quest in ipairs(b.quests) do
+            if type(quest.id) == "number" then out[#out + 1] = { quest.id, FACTION_SIDES[quest.faction] or "AH" } end
+        end
+    elseif a and a.quests then
+        for _, quest in ipairs(a.quests) do
+            if type(quest.id) == "number" then out[#out + 1] = { quest.id, STOP_SIDES[quest.side] or "AH" } end
+        end
+    end
+    return #out > 0 and out or nil
+end
+
+function M.RecipeRow(skillId, spell, a, b, client, held, npcs)
+    local kindsA, void = KindsA(a, spell, client)
+    local valid = not void and a or nil
+    local kindsB = KindsB(b)
+    local shared, union, extra = {}, {}, {}
+    for kind in pairs(kindsA) do
+        union[kind] = true
+        if kindsB[kind] then shared[kind] = true end
+    end
+    for kind in pairs(kindsB) do union[kind] = true end
+    for kind in pairs(union) do
+        if not shared[kind] then extra[kind] = true end
+    end
+    local taught = client.taughtBy[spell] or NONE
+    local inClient = {}
+    for _, item in ipairs(taught) do
+        if client.items[item] then inClient[#inClient + 1] = item end
+    end
+    local tier = RecipeTier(skillId, spell, b, kindsA, kindsB, shared, taught, inClient, client, held)
+    local kinds, also
+    if tier == "agree" then
+        kinds = SortedKeys(shared)
+        if next(extra) then also = SortedKeys(extra) end
+    elseif next(union) then
+        kinds = SortedKeys(union)
+    end
+    local vendors = valid and RecipeStops(valid.vendors, "Listed vendor") or NONE
+    local isTeacher = valid and valid.source == "teacher"
+    local favor = RecipeFavor(b)
+    local row = {
+        spell = spell, tier = tier, kinds = kinds, also = also,
+        creates = client.creates[spell] or (b and b.creates) or (valid and valid.item),
+        item = inClient[1] or taught[1],
+        cost = RecipeCost(valid, b),
+        favor = favor,
+        listPrice = union.vendor and not favor and RecipeListPrice(inClient, client) or nil,
+        vendorSide = union.vendor and #vendors == 0 and RecipeVendorSide(b) or nil,
+        level = RecipeLevel(inClient, client),
+        ability = RecipeAbility(inClient, client),
+        trainers = union.trainer and TrainerPlaces(valid, npcs and npcs.place) or nil,
+        teachers = isTeacher and (npcs and npcs.teachers or NONE) or nil,
+        vendors = #vendors > 0 and vendors or nil,
+        quests = RecipeQuests(valid, b),
+    }
+    row.rep, row.repMarked = RecipeRep(b, inClient, client)
+    row.skill, row.exact, row.several, row.oneSkill = RecipeSkill(a, b, inClient, client, union.trainer == true)
+    return row
+end
+
+local function RecipeRowLess(x, y)
+    local xSkill, ySkill = x.skill or math.huge, y.skill or math.huge
+    if xSkill ~= ySkill then return xSkill < ySkill end
+    return x.spell < y.spell
+end
+
+function M.RecipeRows(skillId, tableA, rowsB, client, holds)
+    local aById, bById, seen, ids, skip = {}, {}, {}, {}, {}
+    for _, id in ipairs(holds.notRecipe or NONE) do skip[id] = true end
+    local function Add(id)
+        if not seen[id] and not skip[id] then
+            seen[id] = true
+            ids[#ids + 1] = id
+        end
+    end
+    for _, row in ipairs(tableA and tableA.recipes or NONE) do
+        aById[row.spell] = row
+        Add(row.spell)
+    end
+    for _, row in ipairs(rowsB or NONE) do
+        if not row.rank then
+            bById[row.spell] = row
+            Add(row.spell)
+        end
+    end
+    local report = { tiers = {}, heldMissing = {}, noSkillLine = {}, absentInItem = 0 }
+    local held = {}
+    for _, tier in ipairs({ "duplicate", "seasonal" }) do
+        for _, id in ipairs(holds[tier][skillId] or NONE) do
+            held[id] = tier
+            if not seen[id] then report.heldMissing[#report.heldMissing + 1] = id end
+        end
+    end
+    sort(report.heldMissing)
+    sort(ids)
+    local _, place = M.RecipeTrainers(tableA)
+    local npcs = { place = place, teachers = RecipeTeachers(tableA) }
+    local rows = {}
+    for _, id in ipairs(ids) do
+        local row = M.RecipeRow(skillId, id, aById[id], bById[id], client, held[id], npcs)
+        rows[#rows + 1] = row
+        report.tiers[row.tier] = (report.tiers[row.tier] or 0) + 1
+        if not client.abilities[id] then report.noSkillLine[#report.noSkillLine + 1] = id end
+        if row.tier == "absent" and client.inItem[row.item] then report.absentInItem = report.absentInItem + 1 end
+    end
+    sort(rows, RecipeRowLess)
+    return rows, report
+end
+
+function M.RecipeTrainers(tableA)
+    return RecipeStops(tableA and tableA.trainers, "Listed trainer")
+end
+
+local function StopText(stop)
+    return ("{ %d, %s, %s, %s, %s, false, %s%s }"):format(stop[1], tostring(stop[2]), tostring(stop[3]),
+        Quoted(stop[4]), Quoted(stop[5]), Quoted(stop[7]), stop[8] and (", " .. stop[8]) or "")
+end
+
+local function QuotedList(list)
+    local parts = {}
+    for index, value in ipairs(list) do parts[index] = Quoted(value) end
+    return "{ " .. concat(parts, ", ") .. " }"
+end
+
+local function RecipeLine(row)
+    local parts = { "spell = " .. row.spell }
+    local function Field(key, value)
+        if value ~= nil then parts[#parts + 1] = key .. " = " .. tostring(value) end
+    end
+    Field("skill", row.skill)
+    Field("exact", row.exact)
+    Field("several", row.several)
+    Field("oneSkill", row.oneSkill)
+    Field("creates", row.creates)
+    Field("item", row.item)
+    if row.kinds then parts[#parts + 1] = "kinds = " .. QuotedList(row.kinds) end
+    if row.also then parts[#parts + 1] = "also = " .. QuotedList(row.also) end
+    Field("cost", row.cost)
+    Field("favor", row.favor)
+    Field("listPrice", row.listPrice)
+    if row.vendorSide then parts[#parts + 1] = "vendorSide = " .. Quoted(row.vendorSide) end
+    Field("level", row.level)
+    if row.ability then parts[#parts + 1] = "ability = { " .. concat(row.ability, ", ") .. " }" end
+    if row.rep then parts[#parts + 1] = "rep = { " .. concat(row.rep, ", ") .. " }" end
+    if row.repMarked then parts[#parts + 1] = "repMarked = { " .. concat(row.repMarked, ", ") .. " }" end
+    if row.trainers then parts[#parts + 1] = "trainers = { " .. concat(row.trainers, ", ") .. " }" end
+    for _, key in ipairs({ "teachers", "vendors" }) do
+        if row[key] then
+            local stops = {}
+            for index, stop in ipairs(row[key]) do stops[index] = StopText(stop) end
+            parts[#parts + 1] = key .. " = { " .. concat(stops, ", ") .. " }"
+        end
+    end
+    if row.quests then
+        local quests = {}
+        for index, quest in ipairs(row.quests) do quests[index] = ("{ %d, %s }"):format(quest[1], Quoted(quest[2])) end
+        parts[#parts + 1] = "quests = { " .. concat(quests, ", ") .. " }"
+    end
+    parts[#parts + 1] = "tier = " .. Quoted(row.tier)
+    return "{ " .. concat(parts, ", ") .. " },"
+end
+
+function M.RecipeSource(trainers, rows, build)
+    local lines = { "return {", "build = " .. Quoted(build) .. ",", "trainers = {" }
+    for _, stop in ipairs(trainers) do lines[#lines + 1] = StopText(stop) .. "," end
+    lines[#lines + 1] = "},"
+    lines[#lines + 1] = "rows = {"
+    for _, row in ipairs(rows) do lines[#lines + 1] = RecipeLine(row) end
+    lines[#lines + 1] = "},"
+    lines[#lines + 1] = "}"
+    return lines
 end
 
 return M

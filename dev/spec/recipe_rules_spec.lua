@@ -458,3 +458,379 @@ describe("Recipe tab defaults", function()
         assert.is_false(db.ShowUnconfirmed)
     end)
 end)
+
+local Derive = dofile("dev/scripts/_training_derive.lua")
+local CSV = dofile("dev/scripts/_db2_csv.lua")
+
+local function recipeClient(spec)
+    local effects, links, sparse, items, abilities, factions = {}, {}, {}, {}, {}, {}
+    for index, teach in ipairs(spec.teach or {}) do
+        effects[#effects + 1] = { ID = tostring(index), TriggerType = "6", SpellID = tostring(teach[1]) }
+        links[#links + 1] = { ItemID = tostring(teach[2]), ItemEffectID = tostring(index) }
+    end
+    effects[#effects + 1] = { ID = "900", TriggerType = "0", SpellID = "5" }
+    links[#links + 1] = { ItemID = "770", ItemEffectID = "900" }
+    for _, item in ipairs(spec.sparse or {}) do
+        sparse[#sparse + 1] = {
+            ID = tostring(item.id), RequiredSkillRank = tostring(item.rank or 0), RequiredLevel = tostring(item.level or 0),
+            MinFactionID = tostring(item.faction or 0), MinReputation = tostring(item.rep or 0),
+            RequiredAbility = tostring(item.ability or 0), BuyPrice = tostring(item.price or 0),
+        }
+    end
+    for _, id in ipairs(spec.items or {}) do items[#items + 1] = { ID = tostring(id) } end
+    for _, row in ipairs(spec.abilities or {}) do
+        abilities[#abilities + 1] = { Spell = tostring(row[1]), SkillLine = tostring(row[2]), AcquireMethod = tostring(row[3]) }
+    end
+    for _, id in ipairs(spec.factions or {}) do factions[#factions + 1] = { ID = tostring(id) } end
+    return Derive.RecipeClient({
+        SpellEffect = {
+            { SpellID = "5", Effect = "24", EffectItemType = "55" },
+            { SpellID = "5", Effect = "24", EffectItemType = "54" },
+            { SpellID = "6", Effect = "3", EffectItemType = "66" },
+        },
+        ItemEffect = effects, ItemXItemEffect = links, ItemSparse = sparse, Item = items,
+        SkillLineAbility = abilities, Faction = factions,
+    }, CSV.num)
+end
+
+describe("Recipe data rules", function()
+    it("gives each row its tier, first match first", function()
+        local linked = { teach = { { 5, 50 } } }
+        local listed = { teach = { { 5, 50 } }, sparse = { { id = 50 } } }
+        for _, row in ipairs({
+            { name = "a held duplicate over an agreement", held = "duplicate",
+                a = { source = "vendor" }, b = { source = { "vendor" } }, tier = "duplicate", kinds = { "vendor" } },
+            { name = "a held seasonal over an absent item", held = "seasonal", client = linked, tier = "seasonal" },
+            { name = "no kind shared", a = { source = "vendor" }, b = { source = { "drop" } },
+                tier = "conflict", kinds = { "drop", "vendor" } },
+            { name = "a shared kind", a = { source = "vendor" }, b = { source = { "drop", "vendor" } },
+                tier = "agree", kinds = { "vendor" }, also = { "drop" } },
+            { name = "teacher reads as trainer", a = { source = "teacher" }, b = { source = { "trainer" } },
+                tier = "agree", kinds = { "trainer" } },
+            { name = "a void kind does not count", a = { source = "vendor", recipe = 99 }, b = { source = { "drop" } },
+                tier = "oneB", kinds = { "drop" } },
+            { name = "A blank", a = { source = "unknown" }, b = { source = { "drop" } }, tier = "oneB", kinds = { "drop" } },
+            { name = "a B cost reads as trainer", b = { cost = 50 }, tier = "oneB", kinds = { "trainer" } },
+            { name = "B auto-learned", b = { autoLearned = true }, tier = "oneB", kinds = { "auto" } },
+            { name = "A with a B row", a = { source = "vendor" }, b = {}, tier = "oneA", kinds = { "vendor" } },
+            { name = "A with no B row", a = { source = "vendor" }, tier = "onlyA", kinds = { "vendor" } },
+            { name = "A's quests read as a quest", a = { source = "unknown", quests = { { id = 1 } } },
+                tier = "onlyA", kinds = { "quest" } },
+            { name = "method 1", client = { abilities = { { 5, 171, 1 } } }, tier = "auto" },
+            { name = "method 3 over an item",
+                client = { abilities = { { 5, 171, 3 } }, teach = { { 5, 50 } }, sparse = { { id = 50 } } }, tier = "auto" },
+            { name = "method 2 is no hint", client = { abilities = { { 5, 171, 2 } } }, tier = "none" },
+            { name = "method 1 on another profession", client = { abilities = { { 5, 164, 1 } } }, tier = "none" },
+            { name = "an item in the client", client = listed, tier = "item", item = 50 },
+            { name = "an item absent", client = linked, tier = "absent", item = 50 },
+            { name = "nothing", tier = "none" },
+        }) do
+            local a, b = row.a, row.b
+            if a then a.spell = 5 end
+            if b then b.spell = 5 end
+            local out = Derive.RecipeRow(171, 5, a, b, recipeClient(row.client or {}), row.held)
+            assert.equals(row.tier, out.tier, row.name)
+            assert.same(row.kinds, out.kinds, row.name)
+            assert.same(row.also, out.also, row.name)
+            if row.item then assert.equals(row.item, out.item, row.name) end
+        end
+    end)
+
+    it("finds the required skill by the first path that holds", function()
+        local oneItem = { teach = { { 5, 50 } }, sparse = { { id = 50, rank = 150 } } }
+        local twoItems = { teach = { { 5, 50 }, { 5, 51 } }, sparse = { { id = 51, rank = 125 }, { id = 50, rank = 150 } } }
+        local noRank = { teach = { { 5, 50 } }, sparse = { { id = 50 } } }
+        for _, row in ipairs({
+            { name = "an item's rank over both", client = oneItem, a = { skill = 175 }, b = { skill = 175 },
+                skill = 150, exact = true },
+            { name = "several items, the lowest, either order", client = twoItems, skill = 125, exact = true, several = true },
+            { name = "a rank of 0 is no rank", client = noRank, a = { skill = 40 }, b = { skill = 40 }, skill = 40 },
+            { name = "trainer path, B over A and over an item", client = oneItem,
+                a = { skill = 90, source = "trainer" }, b = { skill = 65, source = { "trainer" } }, skill = 65 },
+            { name = "trainer path, A alone", a = { skill = 90, source = "trainer" }, b = {}, skill = 90 },
+            { name = "no path, agreeing", a = { skill = 40 }, b = { skill = 40 }, skill = 40 },
+            { name = "no path, one source", a = { skill = 40 }, skill = 40, oneSkill = true },
+            { name = "no path, the other source", b = { skill = 40 }, skill = 40, oneSkill = true },
+            { name = "no path, differing", a = { skill = 40 }, b = { skill = 50 } },
+            { name = "nothing" },
+        }) do
+            local a, b = row.a, row.b
+            if a then a.spell = 5 end
+            if b then b.spell = 5 end
+            local out = Derive.RecipeRow(171, 5, a, b, recipeClient(row.client or {}))
+            assert.equals(row.skill, out.skill, row.name)
+            assert.equals(row.exact, out.exact, row.name)
+            assert.equals(row.several, out.several, row.name)
+            assert.equals(row.oneSkill, out.oneSkill, row.name)
+        end
+    end)
+
+    it("takes cost, created item, level, reputation, stops and quests by source order", function()
+        local client = recipeClient({
+            teach = { { 5, 50 }, { 5, 51 } }, factions = { 7, 8 },
+            sparse = { { id = 50, level = 20, faction = 7, rep = 4 }, { id = 51, level = 10, faction = 9, rep = 4 } },
+        })
+        for _, row in ipairs({
+            { name = "B's cost first", a = { cost = 90 }, b = { cost = 50 }, cost = 50 },
+            { name = "A's cost", a = { cost = 90 }, b = {}, cost = 90 },
+            { name = "a cost of 0 is no cost", a = { cost = 0 }, b = { cost = 0 } },
+            { name = "a void row's cost does not count", a = { cost = 90, recipe = 99 } },
+        }) do
+            row.a.spell = 5
+            if row.b then row.b.spell = 5 end
+            assert.equals(row.cost, Derive.RecipeRow(171, 5, row.a, row.b, client).cost, row.name)
+        end
+
+        local out = Derive.RecipeRow(171, 5, {
+            spell = 5, source = "vendor", vendors = {
+                { 1, "Ann", "A", 1457, 58.4, 14.4, 100 },
+                { 2, "Bo", "-", 2482, 58.8, 41.8, 100 },
+                { 3, "Cy", "H", nil, 1, 2, 100 },
+            }, quests = { { id = 11, side = "H" } },
+        }, { spell = 5, creates = 99, reputation = { 7, 6, "ns.L.FACTION_7", 8, 5, "ns.L.FACTION_8" },
+            quests = { { id = 12, faction = "Alliance" }, { id = 13 } },
+        }, client)
+        assert.equals(54, out.creates)
+        assert.equals(10, out.level)
+        assert.same({ 7, 6, 8, 5 }, out.rep)
+        assert.same({ 7, 8 }, out.repMarked)
+        assert.same({
+            { 1457, 58.4, 14.4, "Ann", "Listed vendor", false, "A", 100 },
+            { 2482, 58.8, 41.8, "Bo", "Listed vendor", false, "AH", 100 },
+        }, out.vendors)
+        assert.is_nil(out.cost)
+
+        local priced = Derive.RecipeRow(171, 5, {
+            spell = 5, source = "vendor", vendors = {
+                { 1, "None", "A", 1457, 1, 2 },
+                { 2, "Zero", "A", 1457, 1, 2, 0 },
+                { 3, "Word", "A", 1457, 1, 2, "x" },
+            },
+        }, nil, recipeClient({}))
+        assert.same({
+            { 1457, 1, 2, "None", "Listed vendor", false, "A" },
+            { 1457, 1, 2, "Zero", "Listed vendor", false, "A" },
+            { 1457, 1, 2, "Word", "Listed vendor", false, "A" },
+        }, priced.vendors)
+
+        for _, row in ipairs({
+            { name = "B's Favor", b = { spell = 5, merchantFavor = 45 }, want = 45 },
+            { name = "a Favor of 0 is none", b = { spell = 5, merchantFavor = 0 } },
+            { name = "a Favor that is no number", b = { spell = 5, merchantFavor = "x" } },
+            { name = "no B row" },
+        }) do
+            assert.equals(row.want, Derive.RecipeRow(171, 5, nil, row.b, recipeClient({})).favor, row.name)
+        end
+
+        local oneTeach, twoTeach = { { 5, 50 } }, { { 5, 50 }, { 5, 51 } }
+        local vendorA = { spell = 5, source = "vendor" }
+        for _, row in ipairs({
+            { name = "one item", a = vendorA, teach = oneTeach, sparse = { { id = 50, price = 4000 } }, want = 4000 },
+            { name = "the lowest of two", a = vendorA, teach = twoTeach,
+                sparse = { { id = 50, price = 300 }, { id = 51, price = 200 } }, want = 200 },
+            { name = "in the other order", a = vendorA, teach = twoTeach,
+                sparse = { { id = 50, price = 200 }, { id = 51, price = 300 } }, want = 200 },
+            { name = "a price of 0 beside a price", a = vendorA, teach = twoTeach,
+                sparse = { { id = 50 }, { id = 51, price = 300 } }, want = 300 },
+            { name = "a price of 0", a = vendorA, teach = oneTeach, sparse = { { id = 50 } } },
+            { name = "the item absent from the table", a = vendorA, teach = oneTeach },
+            { name = "no vendor kind", a = { spell = 5, source = "drop" }, teach = oneTeach, sparse = { { id = 50, price = 4000 } } },
+            { name = "a void vendor kind", a = { spell = 5, source = "vendor", recipe = 99 }, teach = oneTeach,
+                sparse = { { id = 50, price = 4000 } } },
+            { name = "a vendor kind from the second table", b = { spell = 5, source = { "vendor" } }, teach = oneTeach,
+                sparse = { { id = 50, price = 4000 } }, want = 4000 },
+            { name = "a vendor kind one source names", a = { spell = 5, source = "trainer" },
+                b = { spell = 5, source = { "trainer", "vendor" } }, teach = oneTeach, sparse = { { id = 50, price = 4000 } }, want = 4000 },
+            { name = "Favor instead", b = { spell = 5, source = { "vendor" }, merchantFavor = 45 }, teach = oneTeach,
+                sparse = { { id = 50, price = 1625 } } },
+        }) do
+            local priceOut = Derive.RecipeRow(171, 5, row.a, row.b, recipeClient({ teach = row.teach, sparse = row.sparse }))
+            assert.equals(row.want, priceOut.listPrice, row.name)
+        end
+
+        for _, row in ipairs({
+            { name = "one faction", b = { { faction = "Horde" }, { faction = "Horde" } }, want = "H" },
+            { name = "the other faction", b = { { faction = "Alliance" } }, want = "A" },
+            { name = "both, in either order", b = { { faction = "Horde" }, { faction = "Alliance" } } },
+            { name = "both, the other order", b = { { faction = "Alliance" }, { faction = "Horde" } } },
+            { name = "one with no faction", b = { { faction = "Horde" }, {} } },
+            { name = "none listed", b = {} },
+        }) do
+            local sideOut = Derive.RecipeRow(171, 5, nil, { spell = 5, source = { "vendor" }, vendors = row.b }, recipeClient({}))
+            assert.equals(row.want, sideOut.vendorSide, row.name)
+        end
+        local placed = Derive.RecipeRow(171, 5, { spell = 5, source = "vendor", vendors = { { 1, "Ann", "A", 1457, 1, 2 } } },
+            { spell = 5, source = { "vendor" }, vendors = { { faction = "Horde" } } }, recipeClient({}))
+        assert.is_nil(placed.vendorSide)
+        local notSold = Derive.RecipeRow(171, 5, nil, { spell = 5, source = { "drop" }, vendors = { { faction = "Horde" } } }, recipeClient({}))
+        assert.is_nil(notSold.vendorSide)
+        assert.same({ { 12, "A" }, { 13, "AH" } }, out.quests)
+
+        local aOnly = Derive.RecipeRow(171, 5, { spell = 5, item = 4, source = "quest", quests = { { id = 11, side = "H" } } }, nil,
+            recipeClient({ teach = { { 6, 60 } } }))
+        assert.same({ { 11, "H" } }, aOnly.quests)
+
+        local clientRep = Derive.RecipeRow(171, 5, nil, nil, client)
+        assert.same({ 7, 5 }, clientRep.rep)
+        assert.is_nil(clientRep.repMarked)
+
+        local clientAgrees = Derive.RecipeRow(171, 5, nil, { spell = 5, reputation = { 7, 5, "ns.L.FACTION_7" } }, client)
+        assert.same({ 7, 5 }, clientAgrees.rep)
+        assert.is_nil(clientAgrees.repMarked)
+
+        for _, row in ipairs({
+            { name = "one item", sparse = { { id = 50, ability = 9 } }, teach = { { 5, 50 } }, want = { 9 } },
+            { name = "two items, either order", sparse = { { id = 50, ability = 9 }, { id = 51, ability = 8 } },
+                teach = { { 5, 50 }, { 5, 51 } }, want = { 8, 9 } },
+            { name = "two items, the other order", sparse = { { id = 50, ability = 8 }, { id = 51, ability = 9 } },
+                teach = { { 5, 50 }, { 5, 51 } }, want = { 8, 9 } },
+            { name = "the same spell twice", sparse = { { id = 50, ability = 9 }, { id = 51, ability = 9 } },
+                teach = { { 5, 50 }, { 5, 51 } }, want = { 9 } },
+            { name = "an item with none is a way without", sparse = { { id = 50, ability = 9 }, { id = 51 } },
+                teach = { { 5, 50 }, { 5, 51 } } },
+            { name = "that item first", sparse = { { id = 50 }, { id = 51, ability = 9 } }, teach = { { 5, 50 }, { 5, 51 } } },
+            { name = "no item in the client", teach = { { 5, 50 } } },
+        }) do
+            local abilityClient = recipeClient({ teach = row.teach, sparse = row.sparse })
+            assert.same(row.want, Derive.RecipeRow(171, 5, nil, nil, abilityClient).ability, row.name)
+        end
+
+        local void = Derive.RecipeRow(171, 5, {
+            spell = 5, source = "vendor", recipe = 99, vendors = { { 1, "Ann", "A", 1457, 58.4, 14.4, 100 } },
+            quests = { { id = 11 } },
+        }, nil, recipeClient({}))
+        assert.is_nil(void.vendors)
+        assert.is_nil(void.quests)
+        local voidSkill = Derive.RecipeRow(171, 5, { spell = 5, skill = 40, recipe = 99 }, nil, recipeClient({}))
+        assert.equals(40, voidSkill.skill)
+        assert.is_nil(voidSkill.exact)
+    end)
+
+    it("builds one profession's rows, reports what does not fit, and writes a source that passes the data check", function()
+        local holds = {
+            duplicate = { [171] = { 3, 500 } }, seasonal = { [171] = { 4 } }, notRecipe = { 6 },
+        }
+        local client = recipeClient({
+            abilities = { { 1, 171, 0 }, { 3, 171, 0 }, { 4, 171, 0 }, { 5, 171, 0 } },
+            teach = { { 2, 50 }, { 8, 80 } }, items = { 50 },
+        })
+        local rows, report = Derive.RecipeRows(171, {
+            recipes = {
+                { spell = 1, skill = 20, source = "trainer", cost = 5 },
+                { spell = 3, skill = 10, source = "vendor" },
+                { spell = 6, skill = 1, source = "trainer" },
+            },
+        }, {
+            { spell = 5, skill = 90, source = { "drop" } },
+            { spell = 4, skill = 40, source = { "drop" } },
+            { spell = 2 },
+            { spell = 7, skill = 50, rank = "Journeyman", source = { "trainer" } },
+            { spell = 8, skill = 60 },
+        }, client, holds)
+        local ids = {}
+        for index, row in ipairs(rows) do ids[index] = row.spell end
+        assert.same({ 3, 1, 4, 8, 5, 2 }, ids)
+        assert.same({ 500 }, report.heldMissing)
+        assert.same({ 2, 8 }, report.noSkillLine)
+        assert.equals(1, report.tiers.duplicate)
+        assert.equals(1, report.tiers.seasonal)
+        assert.equals(2, report.tiers.absent)
+        assert.equals(1, report.absentInItem)
+
+        assert.same({}, (Derive.RecipeRows(182, nil, nil, recipeClient({}), { duplicate = {}, seasonal = {} })))
+
+        local trainers = Derive.RecipeTrainers({
+            trainers = { { 1, "Ann", "AH", 1416, 17.2, 61 }, { 2, "Bo", "H", nil, 1, 2 } },
+        })
+        assert.same({ { 1416, 17.2, 61, "Ann", "Listed trainer", false, "AH" } }, trainers)
+        assert.same({}, (Derive.RecipeTrainers(nil)))
+
+        assert.same({}, (Derive.RecipeTrainers({ trainers = { { 4, "Di", "A", 0, 5, 6 } } })))
+
+        local stops, place = Derive.RecipeTrainers({ trainers = {
+            { 1, "Ann", "AH", 1416, 17.2, 61 }, { 2, "Bo", "H", nil, 1, 2 }, { 3, "Cy", "A", 1453, 5, 6 },
+        } })
+        for _, row in ipairs({
+            { name = "a selection, renumbered past a stop with no position", a = { source = "trainer", t = { 3, 2, 9 } }, want = { 2 } },
+            { name = "a selection with no position left", a = { source = "trainer", t = { 2 } }, want = {} },
+            { name = "no selection", a = { source = "trainer" } },
+            { name = "a selection on a row that is no trainer's", a = { source = "vendor", t = { 3 } } },
+            { name = "a void row", a = { source = "trainer", t = { 3 }, recipe = 99 } },
+        }) do
+            row.a.spell = 5
+            assert.same(row.want, Derive.RecipeRow(171, 5, row.a, nil, recipeClient({}), nil, { place = place }).trainers, row.name)
+        end
+        local picked = Derive.RecipeRow(171, 5, { spell = 5, source = "trainer", t = { 3 } }, nil, recipeClient({}), nil,
+            { place = place })
+        local pickedData = assert(loadstring(table.concat(Derive.RecipeSource(stops, { picked }, "1.2.3"), "\n")))()
+        assert.same({ 2 }, pickedData.rows[1].trainers)
+        assert.is_true(Rules.DataValid(pickedData))
+        local tableRows = Derive.RecipeRows(171, {
+            trainers = { { 1, "Ann", "AH", 1416, 17.2, 61 }, { 2, "Bo", "H", nil, 1, 2 }, { 3, "Cy", "A", 1453, 5, 6 } },
+            recipes = { { spell = 5, source = "trainer", t = { 3 } } },
+        }, nil, recipeClient({}), { duplicate = {}, seasonal = {} })
+        assert.same({ 2 }, tableRows[1].trainers)
+
+        local taught = Derive.RecipeRows(171, {
+            trainers = { { 1, "Ann", "AH", 1416, 17.2, 61 } },
+            ranks = {
+                { cap = 225, vendors = { { 2, "Deb", "A", 1417, 27, 58.8, 1 } } },
+                { cap = 300, teachers = { { 3, "Gus", "A", 1445, 67.6, 48.8 }, { 4, "Greg", "H", 1417, 73.4, 36.4 }, { 5, "Noa", "A", nil, 1, 2 } } },
+            },
+            recipes = { { spell = 5, source = "teacher", cost = 0 }, { spell = 6, source = "trainer" } },
+        }, nil, recipeClient({}), { duplicate = {}, seasonal = {} })
+        assert.same({
+            { 1445, 67.6, 48.8, "Gus", "Listed teacher", false, "A" },
+            { 1417, 73.4, 36.4, "Greg", "Listed teacher", false, "H" },
+        }, taught[1].teachers)
+        assert.same({ "trainer" }, taught[1].kinds)
+        assert.is_nil(taught[1].trainers)
+        assert.is_nil(taught[1].cost)
+        assert.is_nil(taught[2].teachers)
+        local taughtData = assert(loadstring(table.concat(Derive.RecipeSource({}, taught, "1.2.3"), "\n")))()
+        assert.equals("Greg", taughtData.rows[1].teachers[2][4])
+        assert.is_true(Rules.DataValid(taughtData))
+
+        local noTeacher = Derive.RecipeRows(171, { recipes = { { spell = 5, source = "teacher" } } }, nil, recipeClient({}),
+            { duplicate = {}, seasonal = {} })
+        assert.same({}, noTeacher[1].teachers)
+        local voidTeacher = Derive.RecipeRow(171, 5, { spell = 5, source = "teacher", recipe = 99 }, nil, recipeClient({}), nil,
+            { teachers = { { 1445, 67.6, 48.8, "Gus", "Listed teacher", false, "A" } } })
+        assert.is_nil(voidTeacher.teachers)
+
+        local row = Derive.RecipeRow(171, 5, {
+            spell = 5, skill = 40, source = "vendor", vendors = { { 1, "O'Neil", "-", 1457, 58.4, 14.4, 100 } },
+            quests = { { id = 11, side = "H" } },
+        }, {
+            spell = 5, skill = 50, source = { "drop", "vendor" }, reputation = { 7, 5, "ns.L.FACTION_7" },
+        }, recipeClient({ teach = { { 5, 50 }, { 5, 51 } }, factions = { 7 },
+            sparse = { { id = 50, rank = 30, level = 5 }, { id = 51, rank = 20 } } }))
+        local data = assert(loadstring(table.concat(Derive.RecipeSource(trainers, { row }, "1.2.3"), "\n")))()
+        assert.equals("1.2.3", data.build)
+        assert.equals(61, data.trainers[1][3])
+        assert.is_true(data.rows[1].exact)
+        assert.is_true(data.rows[1].several)
+        assert.equals("O'Neil", data.rows[1].vendors[1][4])
+        assert.equals(100, data.rows[1].vendors[1][8])
+        assert.same({ 7 }, data.rows[1].repMarked)
+        assert.same({ "vendor" }, data.rows[1].kinds)
+        assert.same({ "drop", "quest" }, data.rows[1].also)
+        assert.is_true(Rules.DataValid(data))
+
+        local required = Derive.RecipeRow(171, 5, nil, { spell = 5, merchantFavor = 45 },
+            recipeClient({ teach = { { 5, 50 } }, sparse = { { id = 50, ability = 17040 } } }))
+        local listed = Derive.RecipeRow(171, 6, nil, { spell = 6, source = { "vendor" }, vendors = { { faction = "Horde" } } },
+            recipeClient({ teach = { { 6, 60 } }, sparse = { { id = 60, price = 4000 } } }))
+        local requiredData = assert(loadstring(table.concat(Derive.RecipeSource({}, { required, listed }, "1.2.3"), "\n")))()
+        assert.same({ 17040 }, requiredData.rows[1].ability)
+        assert.equals(45, requiredData.rows[1].favor)
+        assert.equals(4000, requiredData.rows[2].listPrice)
+        assert.equals("H", requiredData.rows[2].vendorSide)
+        assert.is_true(Rules.DataValid(requiredData))
+
+        local plain = Derive.RecipeRow(171, 5, nil, nil, recipeClient({}))
+        local plainData = assert(loadstring(table.concat(Derive.RecipeSource({}, { plain }, "1.2.3"), "\n")))()
+        assert.equals("none", plainData.rows[1].tier)
+        assert.is_true(Rules.DataValid(plainData))
+    end)
+end)
