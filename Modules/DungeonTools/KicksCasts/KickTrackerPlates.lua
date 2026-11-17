@@ -1150,7 +1150,11 @@ local function LayoutRow(unit, keepHead)
     end
     if not keepHead then
         local plate = PlaceHead(row, unit)
+        local was = row.euiPlate
         row.euiPlate = plate and EuiPlateOf(plate) or nil
+        -- EllesmereUI asks for a guest only when it places its arrows, so a
+        -- plate frame this row no longer claims is told to place them again.
+        if was and was ~= row.euiPlate then ArrowsFollow(was) end
         if plate then Rehost(list, rail, unit) end
     end
     if DEBUG_KTP then
