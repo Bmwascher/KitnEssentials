@@ -1113,6 +1113,18 @@ local function RemoveFromRow(e)
     return unit
 end
 
+-- Every element of the row, and its rail, on the host HostOf names now, so
+-- one the level guard left on the lift returns to the nameplate once its
+-- level reads plainly. Only from a pass that reads the plate.
+local function Rehost(list, rail, unit)
+    local host = HostOf(unit)
+    if not host then return end
+    for i = 1, #list do
+        if list[i].placedHost ~= host then Attach(list[i], unit) end
+    end
+    if rail and rail.placedHost ~= host then Attach(rail, unit) end
+end
+
 -- Each element at its slot in KT.RowBefore order, the rail's lanes after them
 -- and the tail past the last slot the row reserves. Elements show only while
 -- the head hangs from a nameplate. A rail its sync left waiting is fed, shown
@@ -1134,6 +1146,7 @@ local function LayoutRow(unit, keepHead)
     if not keepHead then
         local plate = PlaceHead(row, unit)
         row.euiPlate = plate and EuiPlateOf(plate) or nil
+        if plate then Rehost(list, rail, unit) end
     end
     if DEBUG_KTP then
         local kinds = ""
