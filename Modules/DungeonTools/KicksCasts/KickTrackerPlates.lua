@@ -63,10 +63,8 @@ local TICK = 0.2          -- seconds between the rail driver's passes
 local PLATE_UNITS = {}
 for i = 1, MAX_PLATES do PLATE_UNITS[i] = "nameplate" .. i end
 
--- Flip true to trace the Rails (kickers, each rail's attach, feed, layout and
--- release, and every lane's state after each step), each teammate icon's
--- fate and release at a feed (KT:PlatesIconFate, KT:FeedCounts) and each
--- lane hold's end (HoldLane).
+-- Flip true to trace rails, teammate icon fates (KT:PlatesIconFate,
+-- KT:FeedCounts) and lane holds (HoldLane).
 local DEBUG_KTP = false
 
 local function dbgval(v)
