@@ -138,10 +138,13 @@ end
 -- EllesmereUI's own plate frame, which its target arrows are keyed on: read
 -- only while its side-guest hook is registered (RegisterGuest), and only from
 -- the layout pass, which runs in a one-frame callback, never from an event's
--- own stack.
+-- own stack. The resolver tests other addons' frames' shown state and
+-- parents, which the client may return secret; an error or a secret result
+-- gives no frame, and the arrows then place as beside a plate with no row.
 local function EuiPlateOf(plate)
     if not P.guestOn then return nil end
-    local _, euiPlate = KE:ResolvePlateAnchor(plate)
+    local ok, _, euiPlate = pcall(KE.ResolvePlateAnchor, KE, plate)
+    if not ok or issecretvalue(euiPlate) then return nil end
     return euiPlate
 end
 
