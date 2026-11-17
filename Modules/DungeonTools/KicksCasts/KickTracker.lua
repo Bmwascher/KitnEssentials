@@ -775,7 +775,10 @@ function KT:ChargeKick(entry, guid)
     if self.platesOn then self:PlatesSupersede(guid, entry.startTime) end
     local cd = self:ClockDuration(member, true)
     local remaining = cd - (GetTime() - entry.startTime)
-    if remaining <= 0 then return false end
+    if remaining <= 0 then
+        if self.platesOn then self:PlatesIconFate(guid, "unplaced") end
+        return false
+    end
     self:ConfirmKick(guid, cd, remaining)
     self:ShowKicked(guid, KickedFrom(entry))
     if self.platesOn then self:PlaceKickIcon(guid, entry.unit, entry.stamp) end

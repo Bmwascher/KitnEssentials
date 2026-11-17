@@ -262,7 +262,8 @@ end
 -- A credited kick. A teammate's clock starts at the paired plate's time or
 -- the update's, for a confirmed success. The player's clock already runs from
 -- the cast; a growth credit confirms its success (KT.OwnSuccessFrom). The
--- kicked spell goes on the row only with exactly one plate.
+-- kicked spell goes on the row only with exactly one plate. A teammate's
+-- credit that places no plate icon hands their icon to KT:PlatesIconFate.
 function KT:RecordMeterKick(unit, T, at, plate, how, ownPending)
     local member, guid = self.meterByUnit[unit], self.meterGuidOf[unit]
     if not member or not guid then return end
@@ -277,12 +278,19 @@ function KT:RecordMeterKick(unit, T, at, plate, how, ownPending)
     self:ReleaseLayers(guid, (at > T) and at or T)
     if self.platesOn then self:PlatesSupersede(guid, (at > T) and at or T) end
     local duration = self:ClockDuration(member, true)
-    if not duration then return end
-    local remaining = duration - (GetTime() - at)
-    if remaining <= 0 then return end
+    local remaining = duration and duration - (GetTime() - at)
+    if not remaining or remaining <= 0 then
+        if self.platesOn then self:PlatesIconFate(guid, "unplaced") end
+        return
+    end
     self:ConfirmKick(guid, duration, remaining)
     self:ShowKicked(guid, plate and KT.KickedFrom(plate) or nil)
-    if plate and self.platesOn then self:PlaceKickIcon(guid, plate.unit, plate.stamp, true) end
+    if not self.platesOn then return end
+    if plate then
+        self:PlaceKickIcon(guid, plate.unit, plate.stamp, true)
+    else
+        self:PlatesIconFate(guid, "unplaced")
+    end
 end
 
 -- Decides the update, credits it, and lets the waiting plates go with its
@@ -297,6 +305,9 @@ function KT:SettleMeter(T, e, landedHere)
     elseif who then
         self:RecordMeterKick(who, T, first and first.startTime or T, (e.plates == 1) and first or nil,
             how, e.ownPending)
+    elseif (how == "mass" or how == "grip") and self.platesOn then
+        -- KT.Decide names these only for a single grower.
+        self:PlatesIconFate(self.meterGuidOf[e.grew[1]], how)
     end
     local memo = self.meterMemo
     memo.lastT, memo.who, memo.how, memo.grew = T, who, how, #e.grew > 0
