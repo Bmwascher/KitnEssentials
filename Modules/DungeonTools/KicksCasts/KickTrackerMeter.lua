@@ -50,6 +50,7 @@ local type = type
 local wipe = wipe
 
 local PAIR_WINDOW = 0.25  -- a hidden plate and the meter update it pairs with
+KT.PAIR_WINDOW = PAIR_WINDOW
 local OWN_WINDOW = 1      -- after the player's kick cast, a credited kick is the player's
 local CURRENT = Enum and Enum.DamageMeterSessionType and Enum.DamageMeterSessionType.Current
 local METER_INTERRUPTS = Enum and Enum.DamageMeterType and Enum.DamageMeterType.Interrupts

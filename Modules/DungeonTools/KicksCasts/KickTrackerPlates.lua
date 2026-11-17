@@ -2,16 +2,17 @@
 -- ║  KickTrackerPlates.lua                                   ║
 -- ║  Module: Interrupt Tracker                               ║
 -- ║  Purpose: kick icons on enemy nameplates, in one row per ║
--- ║           plate beside its health bar.                   ║
+-- ║           plate beside the nameplate.                    ║
 -- ╚══════════════════════════════════════════════════════════╝
 -- Plain values drive every Lua decision. Meter totals and raid marker
 -- indexes only ever reach SetMinMaxValues and SetValue on hidden status bars
 -- (gates) whose fill edges move clips over the icons; nothing is read back
 -- from a gate, clip, icon or plate (outside the DEBUG_KTP traces), and no
--- geometry is measured. Each element of a row hangs from the end of the one
--- before it: a pair of bars, a standard and a reverse fill fed the same
--- values, ends one slot on while the element shows and where it starts once
--- it is hidden, so the row closes up.
+-- geometry is measured. A row's head hangs from the game's nameplate alone,
+-- and each element sits at a fixed slot on the head that Lua computes from
+-- plain values. No element hangs from another, so no frame of a row is
+-- anchored through more than two status bar fills
+-- (dev/spec/lint/kick_row_anchors_spec.lua).
 
 ---@class KE
 local KE = select(2, ...)
@@ -62,8 +63,10 @@ local TICK = 0.2          -- seconds between the rail driver's passes
 local PLATE_UNITS = {}
 for i = 1, MAX_PLATES do PLATE_UNITS[i] = "nameplate" .. i end
 
--- Flip true to trace the Rails: kickers, each rail's attach, feed, layout and
--- release, and every lane's state after each step.
+-- Flip true to trace the Rails (kickers, each rail's attach, feed, layout and
+-- release, and every lane's state after each step), each teammate icon's
+-- fate and release at a feed (KT:PlatesIconFate, KT:FeedCounts) and each
+-- lane hold's end (HoldLane).
 local DEBUG_KTP = false
 
 local function dbgval(v)
@@ -76,7 +79,7 @@ end
 
 local P = {
     live = {},     -- [member GUID] = that kicker's live icon
-    rows = {},     -- [nameplate token] = { head, list }
+    rows = {},     -- [nameplate token] = { head, tail, list, slots }
     waiting = {},  -- elements whose plate went, waiting for it to come back
     pending = {},  -- [member GUID] = the placement waiting its frame: { seq, open, unit, stamp, at, base, gen }
     epoch = {},    -- [nameplate token] = moved each time that plate goes
@@ -95,7 +98,10 @@ P.kickers = {}      -- members with a kick row and a marker: { guid, unit, marke
 P.free.rail = {}
 P.railCount = 0
 P.laneOf = {}       -- [member GUID] = their index in P.kickers
-P.liveHidden = {}   -- [member GUID] = true while their live icon sits on a plate
+P.liveHidden = {}   -- [member GUID] = true while their live icon sits on a plate, or a release holds their lane
+P.holdSeq = {}      -- [member GUID] = moved by each lane hold and each placement; a hold's timer checks it
+P.laneCounts = {}   -- KT.LaneSlots' scratch counts
+P.stale = {}        -- teammates a read releases, collected while it feeds
 P.styleGen = 0      -- moved by every restyle; a rail or lane icon stamped older restyles
 P.kickGen = 0       -- moved by every kicker list rebuild
 P.railAcc = 0       -- the rail driver's elapsed accumulator
@@ -131,12 +137,14 @@ local function TargetPlate()
     return nil
 end
 
--- Called only from the layout pass, which runs in a one-frame callback, never
--- from an event's own stack.
-local function AnchorOf(unit)
-    local plate = C_NamePlate.GetNamePlateForUnit(unit)
-    if not plate then return nil end
-    return KE:ResolvePlateAnchor(plate)
+-- EllesmereUI's own plate frame, which its target arrows are keyed on: read
+-- only while its side-guest hook is registered (RegisterGuest), and only from
+-- the layout pass, which runs in a one-frame callback, never from an event's
+-- own stack.
+local function EuiPlateOf(plate)
+    if not P.guestOn then return nil end
+    local _, euiPlate = KE:ResolvePlateAnchor(plate)
+    return euiPlate
 end
 
 -- On, the lift draws over every nameplate. Off, the element joins the
@@ -181,7 +189,39 @@ local function Level(frame, strata, level)
 end
 
 ---------------------------------------------------------------------------------
--- Gates and step pairs
+-- Slots
+---------------------------------------------------------------------------------
+-- inner: an element's edge nearest the plate; out: the row's direction, -1
+-- leftward on Side LEFT, else 1 (TOP and BOTTOM grow right).
+local function RowSides()
+    if KT.db.PlateSide == "LEFT" then return "RIGHT", -1 end
+    return "LEFT", 1
+end
+
+local function Pitch()
+    return KT.db.PlateIconSize + KT.db.PlateSpacing
+end
+
+-- Slot s (1-based) on a row's head: inner edge to the head's inner edge,
+-- s - 1 pitches out. Placed again only when the slot, the head or the style
+-- moved.
+local function Seat(frame, head, s)
+    if frame.seatSlot == s and frame.seatHead == head and frame.seatGen == P.styleGen then return end
+    frame.seatSlot, frame.seatHead, frame.seatGen = s, head, P.styleGen
+    local inner, out = RowSides()
+    frame:ClearAllPoints()
+    frame:SetPoint(inner, head, inner, out * (s - 1) * Pitch(), 0)
+end
+
+-- Off every row: on the lift's center, its seat forgotten.
+local function ParkAt(frame)
+    frame.seatSlot, frame.seatHead, frame.seatGen = nil, nil, nil
+    frame:ClearAllPoints()
+    frame:SetPoint("CENTER", P.lift, "CENTER", 0, 0)
+end
+
+---------------------------------------------------------------------------------
+-- Gates
 ---------------------------------------------------------------------------------
 -- A status bar drawing nothing, its fill unsnapped so the edge sits exactly
 -- where the values put it. hidden: alpha 0, for a gate no icon descends from.
@@ -239,77 +279,6 @@ local function ResetWhole(gate, fill, clip)
     HangWhole(clip, fill, gate)
 end
 
-local function NewBar(parent, reverse)
-    local bar = CreateFrame("StatusBar", nil, parent)
-    bar:EnableMouse(false)
-    if reverse then bar:SetFillStyle(Enum.StatusBarFillStyle.Reverse) end
-    bar:SetStatusBarTexture(WHITE)
-    local fill = bar:GetStatusBarTexture()
-    fill:SetVertexColor(0, 0, 0, 0)
-    if fill.SetSnapToPixelGrid then
-        fill:SetSnapToPixelGrid(false)
-        fill:SetTexelSnappingBias(0)
-    end
-    bar:SetMinMaxValues(0, 1)
-    bar:SetValue(0)
-    return bar, fill
-end
-
--- Two bars one pitch wide, edge to edge: the pair ends a pitch times
--- 1 + f(v1) - f(v2) on, f a bar's fill share of its range. Fed (base, cur)
--- with the values (base, cur), that is a pitch while the count held and
--- nothing once it rose; an empty range draws alike in both bars and cancels.
-local function NewStep(parent)
-    local std, stdFill = NewBar(parent, false)
-    local rev, revFill = NewBar(parent, true)
-    return { std = std, stdFill = stdFill, rev = rev, revFill = revFill }
-end
-
-local function SizeStep(pr, pitch, cw)
-    pr.std:SetSize(pitch, cw)
-    pr.rev:SetSize(pitch, cw)
-end
-
--- From (from, fromPoint, offset) in the row's direction; returns the pair's
--- end, a fill and its point. The reverse bar leads leftward, so the first
--- bar's fill edge faces the second either way.
-local function AnchorStep(pr, from, fromPoint, offset, leftward)
-    local first, firstFill, second, secondFill
-    if leftward then
-        first, firstFill, second, secondFill = pr.rev, pr.revFill, pr.std, pr.stdFill
-    else
-        first, firstFill, second, secondFill = pr.std, pr.stdFill, pr.rev, pr.revFill
-    end
-    first:ClearAllPoints()
-    second:ClearAllPoints()
-    if leftward then
-        first:SetPoint("RIGHT", from, fromPoint, offset, 0)
-        second:SetPoint("RIGHT", firstFill, "LEFT", 0, 0)
-        return secondFill, "RIGHT"
-    end
-    first:SetPoint("LEFT", from, fromPoint, offset, 0)
-    second:SetPoint("LEFT", firstFill, "RIGHT", 0, 0)
-    return secondFill, "LEFT"
-end
-
-local function FeedStep(pr, lo, hi, v1, v2, leftward)
-    local first, second
-    if leftward then first, second = pr.rev, pr.std else first, second = pr.std, pr.rev end
-    first:SetMinMaxValues(lo, hi)
-    first:SetValue(v1)
-    second:SetMinMaxValues(lo, hi)
-    second:SetValue(v2)
-end
-
-local function ResetStep(pr, leftward)
-    FeedStep(pr, 0, 1, 0, 0, leftward)
-end
-
-local function ShowStep(pr, shown)
-    pr.std:SetShown(shown)
-    pr.rev:SetShown(shown)
-end
-
 -- Open where the fill falls short: the fill's right edge to the gate's right
 -- end, so the clip opens only once the count rose.
 local function HangShort(clip, fill, gate)
@@ -347,6 +316,7 @@ local function BuildIcon(parent)
     icon.border:SetAllPoints(icon)
     icon.border:SetColorTexture(0, 0, 0, 1)
     icon.art = icon:CreateTexture(nil, "ARTWORK")
+    icon.art:SetAllPoints(icon)
     icon.art:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
     icon.cd = CreateFrame("Cooldown", nil, icon, "CooldownFrameTemplate")
     icon.cd:SetAllPoints(icon.art)
@@ -420,80 +390,55 @@ end
 ---------------------------------------------------------------------------------
 -- Live icons: one per kicker
 ---------------------------------------------------------------------------------
--- The icon fills the element, inside its count gate's clip; the step pair
--- carries the row past it.
+-- The icon fills the element, inside its count gate's clip. Every part has
+-- its points from here on, so one released before its first layout goes
+-- back to the pool placed.
 local function BuildLive()
     local e = CreateFrame("Frame", nil, P.lift)
     e:EnableMouse(false)
     e:Hide()
+    ParkAt(e)
     e.gate, e.fill = NewGate(e, true)
+    SizeGate(e.gate, e, KT.db.PlateIconSize)
     e.clip = NewClip(e)
+    HangWhole(e.clip, e.fill, e.gate)
     e.icon = BuildIcon(e.clip)
     e.icon:SetAllPoints(e)
-    e.step = NewStep(e)
-    e.rowEnd = CreateFrame("Frame", nil, e)
-    e.rowEnd:SetSize(1, 1)
     return e
 end
 
--- The step pair hangs from the icon's own inner edge, so it rides the icon
--- wherever the row puts it. Its end is where the next element hangs and,
--- for the target arrows, the row's end past this icon; endGen moves each
--- time it is laid, so the element after it is anchored again.
 local function StyleLive(e)
-    local db = KT.db
-    local cw = db.PlateIconSize
+    local cw = KT.db.PlateIconSize
     e:SetSize(cw, cw)
     StyleIcon(e.icon)
     SizeGate(e.gate, e, cw)
-    SizeStep(e.step, cw + db.PlateSpacing, cw)
-    local leftward = db.PlateSide == "LEFT"
-    e.endFill, e.endPoint = AnchorStep(e.step, e, leftward and "RIGHT" or "LEFT", 0, leftward)
-    e.endOffset = 0
-    e.endGen = (e.endGen or 0) + 1
-    e.rowEnd:SetSize(1, cw)
-    e.rowEnd:ClearAllPoints()
-    e.rowEnd:SetPoint(leftward and "LEFT" or "RIGHT", e.endFill, e.endPoint, 0, 0)
     e.styleGen = P.styleGen
 end
 
--- The count gate and step pair fed as they last were, or whole while never
--- fed: then the icon shows and keeps one slot.
+-- The count gate fed as it last was, or whole while never fed: then the icon
+-- shows.
 local function RefeedLive(e)
-    local leftward = KT.db.PlateSide == "LEFT"
     if e.cCur ~= nil then
-        local base = Base(e.cBase, e.cGen)
-        FeedWhole(e.gate, e.fill, e.clip, base, e.cCur)
-        FeedStep(e.step, base, e.cCur, base, e.cCur, leftward)
+        FeedWhole(e.gate, e.fill, e.clip, Base(e.cBase, e.cGen), e.cCur)
     else
         ResetWhole(e.gate, e.fill, e.clip)
-        ResetStep(e.step, leftward)
     end
 end
 
 local function LevelLive(e, strata, level)
     Level(e, strata, level)
     Level(e.gate, strata, level)
-    Level(e.step.std, strata, level)
-    Level(e.step.rev, strata, level)
     Level(e.clip, strata, level + 1)
     Level(e.icon, strata, level + 2)
     Level(e.icon.cd, strata, level + 3)
 end
 
--- The icon alone: its step pair rides it (StyleLive).
-local function AnchorLive(e, from, fromPoint, offset, leftward)
-    e:ClearAllPoints()
-    e:SetPoint(leftward and "RIGHT" or "LEFT", from, fromPoint, offset, 0)
-end
-
 local LEVEL = { live = LevelLive, sample = LevelLive }
-local ANCHOR = { live = AnchorLive, sample = AnchorLive }
 local REFEED = { live = RefeedLive, sample = RefeedLive }
 
 -- A kicker's live icon on a plate stands in for their lane on every rail.
 -- Stamped with its host and the style: a move that changes neither attaches
--- nothing (KT:PutKickIcon).
+-- nothing (KT:PutKickIcon). The row's layout shows it.
 local function Attach(e, unit)
     local host, strata, level = HostOf(unit)
     if not host then return false end
@@ -502,26 +447,16 @@ local function Attach(e, unit)
     LEVEL[e.kind](e, strata, level)
     e.placedHost, e.placedGen = host, P.styleGen
     e.unit = unit
-    e:Show()
     if e.kind == "live" then KT:RailsLiveHidden(e.guid, true) end
     return true
 end
 
--- An element out of a row keeps no link: it is anchored again wherever it
--- joins next. A rail's place at its row's head goes with it.
-local function DropLink(e)
-    e.slotAt, e.hang, e.prevEl, e.prevGen = nil, nil, nil, nil
-    e.linkGen, e.hangConst, e.relink = nil, nil, nil
-    e.headAt, e.headGen = nil, nil
-end
-
 local function Park(e)
     e:Hide()
-    e:ClearAllPoints()
     e:SetParent(P.lift)
+    ParkAt(e)
     e.unit = nil
     e.placedHost, e.placedGen = nil, nil
-    DropLink(e)
 end
 
 -- Kinds that wait for their mob's plate to come back, and how each is released.
@@ -537,116 +472,78 @@ local RELEASE = {
 -- One slot, and inside it one cell per teammate who could have kicked: their
 -- icon inside two clips. The reveal clip hangs where its gate's fill (their
 -- total before the update, of their total after it as the maximum) falls
--- short, so it opens only where the total rose. The count clip
--- inside it closes once they interrupted again. Later cells draw
--- over earlier ones.
+-- short, so it opens only where the total rose. The count clip inside it
+-- closes once they interrupted again. Later cells draw over earlier ones. A
+-- ghost keeps its slot while it lasts, whatever its cells show.
 local function BuildGhost()
     local g = CreateFrame("Frame", nil, P.lift)
     g:EnableMouse(false)
     g:Hide()
+    ParkAt(g)
     g.kind = "ghost"
     g.cells = {}
     g.used = 0
     g.seq = 0
-    g.rowEnd = CreateFrame("Frame", nil, g)
-    g.rowEnd:SetSize(1, 1)
     return g
 end
 
 local function SizeCell(g, cell, cw)
-    local pitch = cw + KT.db.PlateSpacing
     SizeGate(cell.gate, g, cw)
     SizeGate(cell.gateB, g, cw)
-    SizeStep(cell.stepA, pitch, cw)
-    SizeStep(cell.stepB, pitch, cw)
 end
 
+-- Sized and placed now: a ghost styled before this cell was built is not
+-- styled again, and a ghost released before it is placed parks no cell
+-- without points.
 local function BuildCell(g)
+    local cw = KT.db.PlateIconSize
     local cell = {}
     cell.gate, cell.fill = NewGate(g, true)
+    SizeGate(cell.gate, g, cw)
     cell.clip = NewClip(g)
     cell.clip:Hide()
+    HangShort(cell.clip, cell.fill, cell.gate)
     cell.gateB, cell.fillB = NewGate(g, true)
+    SizeGate(cell.gateB, g, cw)
     cell.clipB = NewClip(cell.clip)
+    ResetWhole(cell.gateB, cell.fillB, cell.clipB)
     cell.icon = BuildIcon(cell.clipB)
     cell.icon:SetAllPoints(g)
-    cell.stepA, cell.stepB = NewStep(g), NewStep(g)
-    -- Sized now: a ghost styled before this cell was built is not styled again.
-    SizeCell(g, cell, KT.db.PlateIconSize)
     return cell
 end
 
--- The cells' step pairs chained from the ghost's own inner edge, so the chain
--- rides the ghost wherever the row puts it; a plain offset undoes their fixed
--- length, so a ghost with no cell open takes no slot. Laid when the ghost is
--- styled, placed or loses cells, never by a row layout; endGen moves each
--- time, so the element after the ghost is anchored again.
-local function ChainGhost(g)
-    local leftward = KT.db.PlateSide == "LEFT"
-    local endFrom, endPoint = g, leftward and "RIGHT" or "LEFT"
-    for k = 1, #g.cells do
-        local cell = g.cells[k]
-        local on = k <= g.used
-        if on then
-            endFrom, endPoint = AnchorStep(cell.stepA, endFrom, endPoint, 0, leftward)
-            endFrom, endPoint = AnchorStep(cell.stepB, endFrom, endPoint, 0, leftward)
-        end
-        ShowStep(cell.stepA, on)
-        ShowStep(cell.stepB, on)
-    end
-    local undo = 2 * (KT.db.PlateIconSize + KT.db.PlateSpacing) * g.used
-    g.endFill, g.endPoint, g.endOffset = endFrom, endPoint, leftward and undo or -undo
-    g.rowEnd:ClearAllPoints()
-    g.rowEnd:SetPoint(leftward and "LEFT" or "RIGHT", endFrom, endPoint, g.endOffset, 0)
-    g.endGen = (g.endGen or 0) + 1
-end
-
 local function StyleGhost(g)
-    local db = KT.db
-    local cw = db.PlateIconSize
+    local cw = KT.db.PlateIconSize
     g:SetSize(cw, cw)
-    g.rowEnd:SetSize(1, cw)
     for k = 1, #g.cells do
         local cell = g.cells[k]
         StyleIcon(cell.icon)
         cell.icon.styleGen = P.styleGen
         SizeCell(g, cell, cw)
     end
-    ChainGhost(g)
     g.styleGen = P.styleGen
 end
 
--- The count gate and both step pairs: all a later read can move. The first
--- pair ends a pitch on, or two once the total rose past its value before the
--- update; the second a pitch, or none once it rose past its value after it.
--- Less two pitches a cell, the chain is one pitch per cell that shows.
-local function FeedCellB(cell, leftward)
-    local cur = (cell.cCur ~= nil) and cell.cCur or cell.after
+-- The count gate: all a later read can move.
+local function FeedCellB(cell)
     if cell.cCur ~= nil then
         FeedWhole(cell.gateB, cell.fillB, cell.clipB, cell.after, cell.cCur)
     else
         ResetWhole(cell.gateB, cell.fillB, cell.clipB)
     end
-    FeedStep(cell.stepA, cell.before, cur, cur, cell.before, leftward)
-    if cell.cCur ~= nil then
-        FeedStep(cell.stepB, cell.after, cell.cCur, cell.after, cell.cCur, leftward)
-    else
-        ResetStep(cell.stepB, leftward)
-    end
 end
 
 -- The reveal gate too, whose values never change once the cell is made: at
 -- placing, a frame after it, on the plate's return and at a restyle.
-local function FeedCell(cell, leftward)
+local function FeedCell(cell)
     cell.gate:SetMinMaxValues(-1, cell.after)
     cell.gate:SetValue(cell.before)
     HangShort(cell.clip, cell.fill, cell.gate)
-    FeedCellB(cell, leftward)
+    FeedCellB(cell)
 end
 
 local function FeedGhost(g)
-    local leftward = KT.db.PlateSide == "LEFT"
-    for k = 1, g.used do FeedCell(g.cells[k], leftward) end
+    for k = 1, g.used do FeedCell(g.cells[k]) end
 end
 
 -- Each cell's art and border from its teammate as they are now: at placing,
@@ -662,16 +559,12 @@ end
 -- Out of use: closed from plain values, its totals and member dropped. Its
 -- gates hide too, so the game stops laying out two span-wide bars per spare
 -- cell; KT:PlaceGhost shows them again.
-local function ParkCell(cell, leftward)
+local function ParkCell(cell)
     cell.icon.cd:Clear()
     cell.gate:SetMinMaxValues(0, 1)
     cell.gate:SetValue(1)
     HangShort(cell.clip, cell.fill, cell.gate)
     ResetWhole(cell.gateB, cell.fillB, cell.clipB)
-    ResetStep(cell.stepA, leftward)
-    ResetStep(cell.stepB, leftward)
-    ShowStep(cell.stepA, false)
-    ShowStep(cell.stepB, false)
     cell.clip:Hide()
     cell.gate:Hide()
     cell.gateB:Hide()
@@ -685,10 +578,6 @@ local function LevelGhost(g, strata, level)
         local base = level + 1 + CELL_LEVELS * (k - 1)
         Level(cell.gate, strata, level)
         Level(cell.gateB, strata, level)
-        Level(cell.stepA.std, strata, level)
-        Level(cell.stepA.rev, strata, level)
-        Level(cell.stepB.std, strata, level)
-        Level(cell.stepB.rev, strata, level)
         Level(cell.clip, strata, base)
         Level(cell.clipB, strata, base)
         Level(cell.icon, strata, base + 1)
@@ -697,8 +586,8 @@ local function LevelGhost(g, strata, level)
 end
 
 -- A cell moved to index k takes that index's levels, so a later cell still
--- draws over an earlier one. Its gates and step pairs keep the ghost's own
--- level, which no index changes.
+-- draws over an earlier one. Its gates keep the ghost's own level, which no
+-- index changes.
 local function LevelCell(g, cell, k)
     local base = g:GetFrameLevel() + 1 + CELL_LEVELS * (k - 1)
     cell.clip:SetFrameLevel(base)
@@ -707,13 +596,7 @@ local function LevelCell(g, cell, k)
     cell.icon.cd:SetFrameLevel(base + 2)
 end
 
--- The ghost alone: its chain rides it (ChainGhost).
-local function AnchorGhost(g, from, fromPoint, offset, leftward)
-    g:ClearAllPoints()
-    g:SetPoint(leftward and "RIGHT" or "LEFT", from, fromPoint, offset, 0)
-end
-
-LEVEL.ghost, ANCHOR.ghost, REFEED.ghost = LevelGhost, AnchorGhost, FeedGhost
+LEVEL.ghost, REFEED.ghost = LevelGhost, FeedGhost
 WAITS.ghost = true
 RELEASE.ghost = function(g) KT:ReleaseGhost(g) end
 
@@ -725,113 +608,47 @@ RELEASE.ghost = function(g) KT:ReleaseGhost(g) end
 -- marker plus or minus RAIL_SPAN, takes the plate's marker index; the icon
 -- hangs from its fill edge and lands inside the clip only when the index is
 -- the lane's marker. A count gate closes it once the member interrupted
--- again. The rail sits at the row's first slot and each lane takes a slot by
--- its kicker's readiness among the row's elements (RailSlots, PlaceRail).
+-- again. The rail sits at the row's first slot and each lane at its own slot
+-- after every element of the row (SeatRail, KT.LaneSlots).
 local function BuildRail()
     local rail = CreateFrame("Frame", nil, P.lift)
     rail:EnableMouse(false)
     rail:Hide()
+    ParkAt(rail)
     rail.kind = "rail"
     rail.lanes = {}
-    -- The shift chain, and the edge at its end that the elements past the
-    -- ready ones hang from.
-    rail.chain, rail.chainUsed, rail.shiftConst = {}, 0, 0
-    rail.shift = CreateFrame("Frame", nil, rail)
-    rail.shift:SetSize(1, 1)
-    -- The hug chain, and the frame at the row's end as the mob draws it.
-    rail.hugChain, rail.hugUsed = {}, 0
-    rail.hug = CreateFrame("Frame", nil, rail)
-    rail.hug:SetSize(1, 1)
-    rail.shownCount, rail.maxSlot = 0, 1
-    rail.readyBy, rail.cdBy = {}, {}
     return rail
 end
 
+-- A lane's clip on no row: on its rail's inner edge, its seat forgotten.
+local function ParkLane(clip, rail)
+    local inner = RowSides()
+    clip.seatSlot, clip.seatHead, clip.seatGen = nil, nil, nil
+    clip:ClearAllPoints()
+    clip:SetPoint(inner, rail, inner, 0, 0)
+end
+
 -- The marker gate draws nothing at full alpha: the icon descends from it. A
--- cooldown running out moves the lane to its ready slot.
+-- cooldown running out moves the lane to its ready slot. Every part has its
+-- points from here on (StyleRail sizes them and moves the marker gate), so a
+-- rail released before its first layout pools no part without points.
 local function BuildLane(rail)
+    local cw = KT.db.PlateIconSize
     local lane = { rail = rail }
     lane.clip = NewClip(rail)
+    ParkLane(lane.clip, rail)
     lane.gate, lane.fill = NewGate(lane.clip, false)
+    lane.gate:SetPoint("LEFT", lane.clip, "LEFT", 0, 0)
     lane.gateB, lane.fillB = NewGate(lane.gate, true)
     lane.clipB = NewClip(lane.gate)
     lane.icon = BuildIcon(lane.clipB)
+    lane.icon:SetPoint("LEFT", lane.fill, "RIGHT", 0, 0)
+    SizeGate(lane.gateB, lane.icon, cw)
+    HangWhole(lane.clipB, lane.fillB, lane.gateB)
     lane.icon.cd:SetScript("OnCooldownDone", function()
         if rail.plate then KT:LayoutPlate(rail.plate) end
     end)
     return lane
-end
-
--- A bar of a chain, a pitch wide; the hug chain's widths are PlaceRail's.
-local function ChainBar(rail, reverse)
-    local bar, fill = NewBar(rail, reverse)
-    local cw = KT.db.PlateIconSize
-    bar:SetSize(cw + KT.db.PlateSpacing, cw)
-    Level(bar, rail:GetFrameStrata(), rail:GetFrameLevel())
-    return bar, fill
-end
-
-local function BuildPair(rail, n, chain)
-    local std, stdFill = ChainBar(rail, false)
-    local rev, revFill = ChainBar(rail, true)
-    local pr = { std = std, stdFill = stdFill, rev = rev, revFill = revFill }
-    chain[n] = pr
-    return pr
-end
-
--- Both chains' bars take the plate's marker index like the gates.
-local function FeedChain(rail, index)
-    for p = 1, rail.chainUsed do
-        rail.chain[p].std:SetValue(index)
-        rail.chain[p].rev:SetValue(index)
-    end
-    for p = 1, rail.hugUsed do
-        rail.hugChain[p].std:SetValue(index)
-        rail.hugChain[p].rev:SetValue(index)
-    end
-end
-
--- The first `used` pairs of a chain edge to edge from (from, fromPoint,
--- offset), each over its marker's range: a pair reaches its bars' width, and
--- that width once more exactly on its marker. Returns the chain's end.
-local function AnchorChain(chain, used, leftward, from, fromPoint, offset)
-    for p = 1, #chain do
-        local pr = chain[p]
-        if p <= used then
-            local first, firstFill, second, secondFill
-            if leftward then
-                first, firstFill, second, secondFill = pr.rev, pr.revFill, pr.std, pr.stdFill
-            else
-                first, firstFill, second, secondFill = pr.std, pr.stdFill, pr.rev, pr.revFill
-            end
-            first:SetMinMaxValues(pr.marker - 1, pr.marker)
-            second:SetMinMaxValues(pr.marker, pr.marker + 1)
-            first:ClearAllPoints()
-            second:ClearAllPoints()
-            if leftward then
-                first:SetPoint("RIGHT", from, fromPoint, offset, 0)
-                second:SetPoint("RIGHT", firstFill, "LEFT", 0, 0)
-                from, fromPoint, offset = secondFill, "RIGHT", 0
-            else
-                first:SetPoint("LEFT", from, fromPoint, offset, 0)
-                second:SetPoint("LEFT", firstFill, "RIGHT", 0, 0)
-                from, fromPoint, offset = secondFill, "LEFT", 0
-            end
-            first:Show()
-            second:Show()
-        else
-            pr.std:Hide()
-            pr.rev:Hide()
-        end
-    end
-    return from, fromPoint, offset
-end
-
-local function LevelChain(chain, strata, level)
-    for p = 1, #chain do
-        Level(chain[p].std, strata, level)
-        Level(chain[p].rev, strata, level)
-    end
 end
 
 local function LevelRail(rail, strata, level)
@@ -845,18 +662,15 @@ local function LevelRail(rail, strata, level)
         Level(lane.icon, strata, level + 3)
         Level(lane.icon.cd, strata, level + 4)
     end
-    LevelChain(rail.chain, strata, level)
-    LevelChain(rail.hugChain, strata, level)
 end
 
 -- Sizes for the style and the kicker list, run only when either moved since
 -- the rail's stamps: one lane per kicker, each gate wide enough for every
--- index to land inside it, each chain bar a pitch wide. Lanes built on a
--- placed rail take its levels.
+-- index to land inside it. Lanes built on a placed rail take its levels.
 local function StyleRail(rail)
     local cw = KT.db.PlateIconSize
-    local pitch = cw + KT.db.PlateSpacing
     local built = false
+    rail:SetSize(cw, cw)
     for i = 1, #P.kickers do
         local lane = rail.lanes[i]
         if not lane then
@@ -876,15 +690,6 @@ local function StyleRail(rail)
         SizeGate(lane.gateB, lane.icon, cw)
         HangWhole(lane.clipB, lane.fillB, lane.gateB)
     end
-    for p = 1, #rail.chain do
-        rail.chain[p].std:SetSize(pitch, cw)
-        rail.chain[p].rev:SetSize(pitch, cw)
-    end
-    for p = 1, #rail.hugChain do
-        rail.hugChain[p].std:SetHeight(cw)
-        rail.hugChain[p].rev:SetHeight(cw)
-    end
-    rail.hug:SetSize(1, cw)
     if built and rail.placedHost then LevelRail(rail, rail:GetFrameStrata(), rail:GetFrameLevel()) end
     rail.styleGen, rail.kickGen = P.styleGen, P.kickGen
 end
@@ -923,7 +728,7 @@ end
 -- Each lane for its kicker: picture, cooldown, the gate's range about their
 -- marker, and one count feed from the engine's latest read. A lane whose
 -- kicker changed starts whole, never showing the last kicker's count. Spare
--- lanes hide. Which lanes show is PlaceRail's.
+-- lanes hide. Which lanes show is the layout's (SeatRail).
 local function DressRail(rail)
     local now = GetTime()
     for i = 1, #P.kickers do
@@ -952,9 +757,8 @@ local function DressRail(rail)
     end
 end
 
--- The plate's marker index into every lane's gate and both chains, each icon
--- hung from its fill again, and the count gate that rides the icon fed again
--- with it.
+-- The plate's marker index into every lane's gate, each icon hung from its
+-- fill again, and the count gate that rides the icon fed again with it.
 local function FeedRail(rail, index)
     for i = 1, #P.kickers do
         local lane = rail.lanes[i]
@@ -963,7 +767,6 @@ local function FeedRail(rail, index)
         lane.icon:SetPoint("LEFT", lane.fill, "RIGHT", 0, 0)
         RefeedLane(lane)
     end
-    FeedChain(rail, index)
 end
 
 local function DebugLanes(where, unit, rail)
@@ -993,120 +796,35 @@ local function DebugLanes(where, unit, rail)
     end
 end
 
--- The first half of a rail's layout, before any anchor moves: each lane's
--- slot by its kicker's readiness among the row's R ready elements of L. A
--- shown ready lane sits right after the ready elements, one on cooldown after
--- every element and its marker's ready lanes, same-marker lanes side by
--- side; a hidden lane parks at the first slot. A lane whose count gate was
--- last fed against a ghost's baseline hides: that gate may hide the icon, and
--- the shift chain cannot see it. The shift chain gets a pair per ready lane,
--- and its length is what the first element past the ready ones undoes.
-local function RailSlots(rail, R, L)
-    local readyBy, cdBy = rail.readyBy, rail.cdBy
-    wipe(readyBy)
-    wipe(cdBy)
+-- The rail at the row's first slot and each kicker's lane at its own after
+-- the row's L elements (KT.LaneSlots); a lane not shown sits at the first
+-- slot, hidden. A lane shows while its kicker's live icon is on no plate and
+-- no release holds it (P.liveHidden), and its count gate was not last fed
+-- against a ghost's baseline: that gate may hide the icon. Returns the most
+-- lanes any one marker shows.
+local function SeatRail(rail, head, L)
     local now = GetTime()
-    local used, shown = 0, 0
-    for i = 1, #P.kickers do
-        local k, lane = P.kickers[i], rail.lanes[i]
-        lane.shown = lane.guid ~= nil and not P.liveHidden[k.guid] and not lane.ghostFed
-        lane.cooling = lane.shown and LaneCooling(lane, now)
-        if lane.shown and not lane.cooling then
-            local n = readyBy[k.marker] or 0
-            lane.slotNo = R + 1 + n
-            readyBy[k.marker] = n + 1
-            used = used + 1
-            local pr = rail.chain[used] or BuildPair(rail, used, rail.chain)
-            pr.marker = k.marker
-        end
-    end
-    local most = 0
-    for _, n in pairs(readyBy) do
-        if n > most then most = n end
-    end
-    local maxSlot = L + most
-    for i = 1, #P.kickers do
-        local k, lane = P.kickers[i], rail.lanes[i]
-        if lane.shown then
-            if lane.cooling then
-                local n = cdBy[k.marker] or 0
-                lane.slotNo = L + 1 + (readyBy[k.marker] or 0) + n
-                cdBy[k.marker] = n + 1
-            end
-            shown = shown + 1
-            if lane.slotNo > maxSlot then maxSlot = lane.slotNo end
+    local lanes = rail.lanes
+    for i = 1, #lanes do
+        local lane, k = lanes[i], P.kickers[i]
+        if k then
+            lane.marker = k.marker
+            lane.shown = lane.guid ~= nil and not P.liveHidden[k.guid] and not lane.ghostFed
+            lane.cooling = lane.shown and LaneCooling(lane, now)
         else
-            lane.slotNo = 1
+            lane.shown, lane.cooling = false, false
         end
     end
-    if maxSlot < 1 then maxSlot = 1 end
-    rail.shownCount, rail.maxSlot = shown, maxSlot
-    rail.chainUsed = used
-    rail.shiftConst = used * (KT.db.PlateIconSize + KT.db.PlateSpacing)
-end
-
--- The second half: the rail's size, the shift chain from the end of the
--- ready elements (each pair a pitch long, one more exactly on its marker, so
--- the elements past them step out one slot per ready lane the mob shows),
--- each lane's place, and the hug chain from the row's end, one pair per
--- marker with cooling lanes, so the hug frame sits where the mob's row ends.
-local function PlaceRail(rail, R, L, list)
-    local cw = KT.db.PlateIconSize
-    local pitch = cw + KT.db.PlateSpacing
-    local leftward = KT.db.PlateSide == "LEFT"
-    local out = leftward and -1 or 1
-    local inner = leftward and "RIGHT" or "LEFT"
-    local readyBy, cdBy = rail.readyBy, rail.cdBy
-    rail:SetSize(cw + (rail.maxSlot - 1) * pitch, cw)
-    local sf, sp, so = rail, inner, 0
-    if R > 0 then
-        local e = list[R]
-        sf, sp, so = e.endFill, e.endPoint, e.endOffset
-    end
-    local from, fromPoint, offset = AnchorChain(rail.chain, rail.chainUsed, leftward, sf, sp, so)
-    rail.shift:ClearAllPoints()
-    rail.shift:SetPoint("CENTER", from, fromPoint, offset, 0)
-    local ef, ep, eo
-    if L > R then
-        local e = list[L]
-        ef, ep, eo = e.endFill, e.endPoint, e.endOffset
-    else
-        ef, ep, eo = rail.shift, "CENTER", -out * rail.shiftConst
-    end
-    for i = 1, #P.kickers do
-        local k, lane = P.kickers[i], rail.lanes[i]
-        lane.clip:ClearAllPoints()
-        if not lane.shown then
-            lane.clip:SetPoint(inner, rail, inner, 0, 0)
-        elseif lane.cooling then
-            local n = lane.slotNo - L - 1 - (readyBy[k.marker] or 0)
-            lane.clip:SetPoint(inner, ef, ep, eo + out * n * pitch, 0)
-        else
-            lane.clip:SetPoint(inner, sf, sp, so + out * (lane.slotNo - R - 1) * pitch, 0)
-        end
-        lane.clip:SetShown(lane.shown)
-    end
-    local usedHug, wsum = 0, 0
-    for marker = 1, 8 do
-        local n = cdBy[marker] or 0
-        if n > 0 then
-            local w = n * pitch
-            usedHug = usedHug + 1
-            local pr = rail.hugChain[usedHug] or BuildPair(rail, usedHug, rail.hugChain)
-            pr.marker = marker
-            pr.std:SetWidth(w)
-            pr.rev:SetWidth(w)
-            wsum = wsum + w
+    local most = KT.LaneSlots(L, lanes, P.laneCounts)
+    Seat(rail, head, 1)
+    for i = 1, #lanes do
+        local lane = lanes[i]
+        if P.kickers[i] then
+            Seat(lane.clip, head, lane.slotNo or 1)
+            lane.clip:SetShown(lane.shown)
         end
     end
-    from, fromPoint, offset = AnchorChain(rail.hugChain, usedHug, leftward, ef, ep, eo)
-    rail.hugUsed = usedHug
-    rail.hug:ClearAllPoints()
-    rail.hug:SetPoint(leftward and "LEFT" or "RIGHT", from, fromPoint, offset - out * wsum, 0)
-    if rail.chainUsed > 0 or usedHug > 0 then
-        local marked, index = MarkIndex(rail.plate)
-        if marked then FeedChain(rail, index) end
-    end
+    return most
 end
 
 -- The one deferred feed of each rail a layout showed, once it is visible: a
@@ -1162,13 +880,17 @@ local function LaneBase(guid)
 end
 
 -- A lane fed against a ghost's baseline, or no longer: its plate's row takes
--- or gives back the lane's slot.
+-- or gives back the lane's slot. A read lays out the rows whose lanes moved
+-- after its loop (RelinkMoved); KT:RailsPlate's own layout covers its call.
 local function MarkGhostFed(lane, fed)
     fed = fed or nil
     if lane.ghostFed == fed then return end
     lane.ghostFed = fed
     local rail = lane.rail
-    if rail.placedHost then KT:LayoutPlate(rail.plate) end
+    if rail.placedHost then
+        rail.ghostMoved = true
+        KT:LayoutPlate(rail.plate)
+    end
 end
 
 -- Fed past the member's current cooldown: against the oldest ghost still
@@ -1201,6 +923,13 @@ local function FeedRailCounts(rail, T)
     end
 end
 
+-- A row whose lane a feed hid or showed, laid out in the same call.
+local function RelinkMoved(rail)
+    if not rail.ghostMoved then return end
+    rail.ghostMoved = nil
+    KT:RelinkPlate(rail.plate)
+end
+
 -- By GUID, not unit token: a unit token names a different member on each
 -- client, so lanes on the same marker would sit in a different order.
 local function KickerOrder(a, b)
@@ -1216,8 +945,7 @@ end
 
 -- EllesmereUI Nameplates' target arrows hug a side guest: the outermost frame
 -- another addon keeps beside its bars, asked of each provider in turn. KE
--- answers with its row's last element's end, or the rail's hug frame while
--- the rail shows a lane. Nothing here runs unless that addon is loaded.
+-- answers with its row's tail. Nothing here runs unless that addon is loaded.
 local function NameplatesNS()
     local root = _G.EllesmereUI
     local registry = type(root) == "table" and root._ModuleNS
@@ -1234,8 +962,9 @@ end
 
 -- For one of that addon's plates and a side ("left" or "right"): the frame the
 -- arrow hugs and its center's height over the bar's center in plate units,
--- or nil. Live rows answer, and the preview's samples. A plate the addon has
--- since handed to another unit is not this row's.
+-- or nil. Live rows answer, and the preview's samples, with the row's tail,
+-- past the last slot the row reserves. A plate the addon has since handed to
+-- another unit is not this row's.
 local function SideGuest(plate, side, a0, a1)
     if not KT.GuestSide(side, KT.db.PlateSide) then return nil end
     if not (KT.platesOn or KT.isPreview) then return nil end
@@ -1246,18 +975,13 @@ local function SideGuest(plate, side, a0, a1)
             break
         end
     end
-    if not row then return nil end
+    if not row or row.slots == 0 then return nil end
     local ns = NameplatesNS()
     if not (ns and type(ns.plates) == "table" and ns.plates[unit] == plate) then return nil end
-    local list = row.list
-    local outer = list[#list] and list[#list].rowEnd
-    local rail = P.rails[unit]
-    if rail and rail.placedHost and rail.shownCount > 0 then outer = rail.hug end
-    if not outer then return nil end
     local ratio = PlateRatio(plate)
     local gy = KT.db.PlateOffsetY * ratio
     if not KT.GuestHugs(side, KT.db.PlateSide, gy, KT.db.PlateIconSize * ratio, a0, a1) then return nil end
-    return outer, gy
+    return row.tail, gy
 end
 
 local function RegisterGuest()
@@ -1278,6 +1002,8 @@ end
 ---------------------------------------------------------------------------------
 -- Rows
 ---------------------------------------------------------------------------------
+-- A row's head, parked until a pass finds its nameplate, and its tail, which
+-- only ever sits on that head.
 local function RowOf(unit)
     local row = P.rows[unit]
     if row then return row end
@@ -1285,16 +1011,29 @@ local function RowOf(unit)
     if not row then
         local head = CreateFrame("Frame", nil, P.lift)
         head:EnableMouse(false)
-        row = { head = head, list = {} }
+        head:Hide()
+        ParkAt(head)
+        local tail = CreateFrame("Frame", nil, head)
+        tail:EnableMouse(false)
+        tail:SetSize(1, 1)
+        tail:SetPoint("CENTER", head, "CENTER", 0, 0)
+        row = { head = head, tail = tail, list = {}, slots = 0 }
     end
     P.rows[unit] = row
     return row
 end
 
-local function DropRow(row)
-    row.euiPlate, row.headAt, row.headGen = nil, nil, nil
+-- No nameplate for the row: the head parks on the lift, and the layout hides
+-- the row's elements until a pass finds one.
+local function ParkHead(row)
+    row.headPlate, row.headGen = nil, nil
     row.head:Hide()
-    row.head:ClearAllPoints()
+    ParkAt(row.head)
+end
+
+local function DropRow(row)
+    row.euiPlate, row.slots = nil, 0
+    ParkHead(row)
     wipe(row.list)
     P.free.row[#P.free.row + 1] = row
 end
@@ -1306,34 +1045,48 @@ local function FreeRow(unit)
     DropRow(row)
 end
 
--- The row's start: PlateBarGap off the anchor's edge on PlateSide, moved by
--- the offsets. TOP and BOTTOM grow right from the bar's left edge. Placed
--- again only when the anchor or the style moved (LayoutRow); a UI scale
--- change moves the style, so it reaches the gap and offsets too.
-local function PlaceHead(head, anchor)
+-- The row's start: PlateBarGap off the unit's nameplate's edge on PlateSide,
+-- moved by the offsets. TOP and BOTTOM grow right from the nameplate's left
+-- edge. Placed again only when the nameplate or the style moved; a UI scale
+-- change moves the style, so it reaches the gap and offsets too. With no
+-- nameplate the head parks. Returns the nameplate, or nil.
+local function PlaceHead(row, unit)
+    local plate = C_NamePlate.GetNamePlateForUnit(unit)
+    if not plate then
+        ParkHead(row)
+        return nil
+    end
+    if row.headPlate == plate and row.headGen == P.styleGen then return plate end
+    row.headPlate, row.headGen = plate, P.styleGen
     local db = KT.db
     local gap, ox, oy, side = db.PlateBarGap, db.PlateOffsetX, db.PlateOffsetY, db.PlateSide
+    local head = row.head
     Scaled(head)
     head:SetSize(1, db.PlateIconSize)
     head:ClearAllPoints()
     if side == "RIGHT" then
-        head:SetPoint("LEFT", anchor, "RIGHT", gap + ox, oy)
+        head:SetPoint("LEFT", plate, "RIGHT", gap + ox, oy)
     elseif side == "TOP" then
-        head:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", ox, gap + oy)
+        head:SetPoint("BOTTOMLEFT", plate, "TOPLEFT", ox, gap + oy)
     elseif side == "BOTTOM" then
-        head:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", ox, -gap + oy)
+        head:SetPoint("TOPLEFT", plate, "BOTTOMLEFT", ox, -gap + oy)
     else
-        head:SetPoint("RIGHT", anchor, "LEFT", -gap + ox, oy)
+        head:SetPoint("RIGHT", plate, "LEFT", -gap + ox, oy)
     end
     head:Show()
+    return plate
 end
 
--- Ready live icons nearest the plate, then cooling icons and ghosts by start
--- time.
-local function RowOrder(a, b)
-    local ra, rb = a.ready == true, b.ready == true
-    if ra ~= rb then return ra end
-    return (a.start or 0) < (b.start or 0)
+-- The tail, which EllesmereUI's target arrows hug: one spacing past the outer
+-- edge of slot n, the last slot the row reserves.
+local function SeatTail(row, n)
+    local tail = row.tail
+    if tail.seatSlot == n and tail.seatGen == P.styleGen then return end
+    tail.seatSlot, tail.seatGen = n, P.styleGen
+    local inner, out = RowSides()
+    tail:SetSize(1, KT.db.PlateIconSize)
+    tail:ClearAllPoints()
+    tail:SetPoint(out < 0 and "LEFT" or "RIGHT", row.head, inner, out * n * Pitch(), 0)
 end
 
 local function AddToRow(e, unit)
@@ -1356,15 +1109,12 @@ local function RemoveFromRow(e)
     return unit
 end
 
--- Ready elements from the head, the rest each from the end of the one before
--- or, with a rail, the first past the ready ones from its shift edge less the
--- chain's own length. An element is anchored again only when its link moved:
--- its slot, what it hangs from, the element before it, that element's end, or
--- the style. Each moved link is unhooked before the rail's chains are laid:
--- an element the shift edge held last time may be the one the chain now
--- starts from, and the engine refuses that loop. A rail its sync left waiting
--- is fed, shown and handed to the driver here. keepHead: the head hangs from
--- the anchor the last pass found, and the plate is not read (KT:RelinkPlate).
+-- Each element at its slot in KT.RowBefore order, the rail's lanes after them
+-- and the tail past the last slot the row reserves. Elements show only while
+-- the head hangs from a nameplate. A rail its sync left waiting is fed, shown
+-- and handed to the driver here, once the head is placed. keepHead: the head
+-- stays where the last pass put it and the plate is not read
+-- (KT:RelinkPlate).
 local function LayoutRow(unit, keepHead)
     local row = P.rows[unit]
     if not row then return end
@@ -1377,24 +1127,16 @@ local function LayoutRow(unit, keepHead)
         ArrowsFollow(plate)
         return
     end
-    local anchor, euiPlate
-    if keepHead then
-        anchor, euiPlate = row.headAt, row.euiPlate
-    else
-        anchor, euiPlate = AnchorOf(unit)
+    if not keepHead then
+        local plate = PlaceHead(row, unit)
+        row.euiPlate = plate and EuiPlateOf(plate) or nil
     end
     if DEBUG_KTP then
         local kinds = ""
         for i = 1, #list do kinds = kinds .. list[i].kind .. " " end
         KE:Print("[KTP] LayoutRow " .. unit .. " list=" .. kinds .. "rail=" .. tostring(rail ~= nil) ..
-            " anchor=" .. (anchor and dbgval(anchor:GetDebugName()) or "none") .. " gap=" .. KT.db.PlateBarGap)
+            " placed=" .. tostring(row.headPlate ~= nil) .. " gap=" .. KT.db.PlateBarGap)
     end
-    if not anchor then return end
-    if row.headAt ~= anchor or row.headGen ~= P.styleGen then
-        PlaceHead(row.head, anchor)
-        row.headAt, row.headGen = anchor, P.styleGen
-    end
-    row.euiPlate = euiPlate
     local now = GetTime()
     for i = 1, #list do
         local e = list[i]
@@ -1405,58 +1147,24 @@ local function LayoutRow(unit, keepHead)
     end
     local L = #list
     for i = 2, L do
-        if RowOrder(list[i], list[i - 1]) then
-            table_sort(list, RowOrder)
+        if KT.RowBefore(list[i], list[i - 1]) then
+            table_sort(list, KT.RowBefore)
             break
         end
     end
-    local R = 0
-    while R < L and list[R + 1].ready == true do R = R + 1 end
-    local leftward = KT.db.PlateSide == "LEFT"
-    local inner = leftward and "RIGHT" or "LEFT"
-    if rail and (rail.headAt ~= row.head or rail.headGen ~= P.styleGen) then
-        rail:ClearAllPoints()
-        rail:SetPoint(inner, row.head, inner, 0, 0)
-        rail.headAt, rail.headGen = row.head, P.styleGen
-    end
-    local shift = rail and rail.shift or false
+    local placed = row.headPlate ~= nil
     for i = 1, L do
         local e = list[i]
-        local hang, prev = false, false
-        if shift and i == R + 1 then
-            hang = shift
-        elseif i > 1 then
-            prev = list[i - 1]
-        end
-        local prevGen = prev and prev.endGen or 0
-        if e.slotAt ~= i or e.hang ~= hang or e.prevEl ~= prev or e.prevGen ~= prevGen
-            or e.linkGen ~= P.styleGen then
-            e.slotAt, e.hang, e.prevEl, e.prevGen, e.linkGen = i, hang, prev, prevGen, P.styleGen
-            e.relink = true
-            e:ClearAllPoints()
-        end
+        Seat(e, row.head, i)
+        e:SetShown(placed)
     end
+    local slots = L
     if rail then
-        RailSlots(rail, R, L)
-        PlaceRail(rail, R, L, list)
-    end
-    for i = 1, L do
-        local e = list[i]
-        local hang, p = e.hang, e.prevEl
-        local const = (hang and rail) and rail.shiftConst or 0
-        if e.relink or e.hangConst ~= const then
-            e.relink, e.hangConst = nil, const
-            if hang then
-                ANCHOR[e.kind](e, hang, "CENTER", leftward and const or -const, leftward)
-            elseif p then
-                ANCHOR[e.kind](e, p.endFill, p.endPoint, p.endOffset, leftward)
-            else
-                ANCHOR[e.kind](e, row.head, inner, 0, leftward)
-            end
-        end
-    end
-    if rail then
-        if rail.syncPending then
+        slots = L + SeatRail(rail, row.head, L)
+        if not placed then
+            rail:Hide()
+            rail.feed, rail.syncPending = nil, true
+        elseif rail.syncPending then
             rail.syncPending = nil
             local marked, index = MarkIndex(unit)
             if marked then FeedRail(rail, index) end
@@ -1465,6 +1173,8 @@ local function LayoutRow(unit, keepHead)
             WakeDriver()
         end
     end
+    row.slots = slots
+    SeatTail(row, slots)
     ArrowsFollow(row.euiPlate)
 end
 
@@ -1484,8 +1194,8 @@ local function LayoutPass()
     FlushLayouts()
 end
 
--- Marks the row for the next pass, so the anchor finder only ever runs in a
--- C_Timer callback, whatever stack asked.
+-- Marks the row for the next pass, so the plate and EllesmereUI's frame are
+-- only ever read in a C_Timer callback, whatever stack asked.
 function KT:LayoutPlate(unit)
     P.dirty[unit] = true
     if P.flushArmed then return end
@@ -1493,11 +1203,10 @@ function KT:LayoutPlate(unit)
     C_Timer.After(0, LayoutPass)
 end
 
--- One row laid out now, or every marked row without a unit. full: that row's
--- anchor graph rebuilt first, as a restyle would: every chain and step pair
--- laid again, and the head and every element anchored again. Like the pass
--- itself, only from a C_Timer callback: the anchor finder must not run on an
--- event's own stack.
+-- One row laid out now, or every marked row without a unit. full: the head
+-- placed again and every element, the rail, its lanes and the tail seated
+-- again, as a restyle would. Like the pass itself, only from a C_Timer
+-- callback: the plate must not be read on an event's own stack.
 function KT:LayoutNow(unit, full)
     if not unit then
         FlushLayouts()
@@ -1505,30 +1214,29 @@ function KT:LayoutNow(unit, full)
     end
     local row = P.rows[unit]
     if full and row then
-        row.headGen = nil
-        for i = 1, #row.list do
-            local e = row.list[i]
-            if e.kind == "ghost" then ChainGhost(e) else StyleLive(e) end
-            DropLink(e)
+        row.headGen, row.tail.seatGen = nil, nil
+        for i = 1, #row.list do row.list[i].seatGen = nil end
+        local rail = P.rails[unit]
+        if rail then
+            rail.seatGen = nil
+            for i = 1, #rail.lanes do rail.lanes[i].clip.seatGen = nil end
         end
     end
     P.dirty[unit] = nil
     LayoutRow(unit)
 end
 
--- A row an element just left, laid out now against the anchor the last pass
--- found, from any stack: no shown element may hang from a frame whose points
--- went. Only finding the anchor reads the plate, so the armed pass still
--- does that; a row never placed has nothing anchored and only waits.
+-- A row an element left or a lane changed, laid out now from any stack so it
+-- closes up in the same frame; the head stays where the last pass put it.
+-- The next pass reads the plate.
 function KT:RelinkPlate(unit)
-    local row = P.rows[unit]
-    if row and row.headAt then LayoutRow(unit, true) end
+    if P.rows[unit] then LayoutRow(unit, true) end
     self:LayoutPlate(unit)
 end
 
--- Out of its row or the waiting list, its link dropped; returns the unit it
--- left. The frame keeps its parent and stays shown, so a move to another
--- plate attaches it again only when its host or the style moved.
+-- Out of its row or the waiting list, hidden and parked; returns the unit it
+-- left. The frame keeps its parent, so a move to another plate attaches it
+-- again only when its host or the style moved.
 local function TakeOff(e)
     local old
     if e.waiting then
@@ -1543,9 +1251,9 @@ local function TakeOff(e)
     else
         old = RemoveFromRow(e)
     end
-    e:ClearAllPoints()
+    e:Hide()
+    ParkAt(e)
     e.unit = nil
-    DropLink(e)
     return old
 end
 
@@ -1559,15 +1267,18 @@ end
 ---------------------------------------------------------------------------------
 -- Placing live icons
 ---------------------------------------------------------------------------------
--- One frame later, so the anchor finder runs outside the event and a
--- nameplate addon's own plate is attached. stamp: the plate's lifetime when
--- the kick was seen (KT:PlateStamp), or nil for a plate read now; a plate that
--- went since takes nothing. A later call for the same kicker replaces an
--- earlier one still waiting.
+-- One frame later, so the plate is read outside the event and a nameplate
+-- addon's own plate is attached. stamp: the plate's lifetime when the kick
+-- was seen (KT:PlateStamp), or nil for a plate read now; a plate that went
+-- since takes nothing, and the kicker's icon is handed to KT:PlatesIconFate.
+-- A later call for the same kicker replaces an earlier one still waiting.
 function KT:PlaceKickIcon(guid, unit, stamp, counted)
     if not guid or issecretvalue(unit) or type(unit) ~= "string" then return end
     local now = P.epoch[unit] or 0
-    if stamp ~= nil and stamp ~= now then return end
+    if stamp ~= nil and stamp ~= now then
+        self:PlatesIconFate(guid, "unplaced")
+        return
+    end
     local pend = P.pending[guid]
     if not pend then
         pend = { seq = 0 }
@@ -1586,7 +1297,10 @@ function KT:PlaceKickIcon(guid, unit, stamp, counted)
     C_Timer.After(0, function()
         if self.activationID ~= activation or P.gen ~= gen or not self.platesOn or pend.seq ~= seq then return end
         pend.open = false
-        if pend.stamp ~= (P.epoch[unit] or 0) then return end
+        if pend.stamp ~= (P.epoch[unit] or 0) then
+            self:PlatesIconFate(guid, "unplaced")
+            return
+        end
         self:PutKickIcon(guid, unit, pend)
     end)
 end
@@ -1601,17 +1315,27 @@ end
 -- The kicker's single icon moves to the plate, or is made there; pend is the
 -- placement that waited its frame. A kick again on the same mob leaves the
 -- icon in its row; a move takes it off the old row and attaches it again only
--- when its host or the style moved.
+-- when its host or the style moved. A refused placement hands the icon to
+-- KT:PlatesIconFate; a placement ends any lane hold and any release waiting
+-- for a feed.
 function KT:PutKickIcon(guid, unit, pend)
     local member = self.partyMembers[guid]
-    if not member or not member.interruptData then return end
-    if not C_NamePlate.GetNamePlateForUnit(unit) or not IsHostile(unit) then return end
+    if not member or not member.interruptData then
+        self:PlatesIconFate(guid, "unplaced")
+        return
+    end
+    if not C_NamePlate.GetNamePlateForUnit(unit) or not IsHostile(unit) then
+        self:PlatesIconFate(guid, "unplaced")
+        return
+    end
+    P.holdSeq[guid] = (P.holdSeq[guid] or 0) + 1
     local e = P.live[guid]
     if not e then
         e = table_remove(P.free.live) or BuildLive()
         e.kind, e.guid = "live", guid
         P.live[guid] = e
     end
+    e.releaseAtFeed = nil
     local old
     local joins = e.unit ~= unit
     if joins then
@@ -1656,16 +1380,56 @@ function KT:WatchReady(e, member)
     end)
 end
 
-function KT:ReleaseLive(guid)
+-- A released teammate's lane stays hidden for the pairing window, so a late
+-- plate batch that places their icon again never flashes their marker icon.
+-- A placement meanwhile ends the hold: KT:PutKickIcon moves the sequence
+-- before it makes or moves an icon, so a timer that still matches finds the
+-- kicker with no live icon.
+local function HoldLane(guid)
+    local seq = (P.holdSeq[guid] or 0) + 1
+    P.holdSeq[guid] = seq
+    local activation, gen = KT.activationID, P.gen
+    C_Timer.After(KT.PAIR_WINDOW, function()
+        if KT.activationID ~= activation or P.gen ~= gen or P.holdSeq[guid] ~= seq then return end
+        if DEBUG_KTP then KE:Print("[KTP] hold end " .. dbgguid(guid)) end
+        KT:RailsLiveHidden(guid, false)
+    end)
+end
+
+-- hold: a release KT:PlatesIconFate made; the kicker's lane waits (HoldLane).
+function KT:ReleaseLive(guid, hold)
     local e = P.live[guid]
     if not e then return end
     P.live[guid] = nil
     local old = self:Unplace(e)
     if old then self:RelinkPlate(old) end
     e.icon.cd:Clear()
-    e.guid, e.mobGuid, e.cBase, e.cCur = nil, nil, nil, nil
+    e.guid, e.mobGuid, e.cBase, e.cCur, e.releaseAtFeed = nil, nil, nil, nil, nil
     P.free.live[#P.free.live + 1] = e
-    self:RailsLiveHidden(guid, false)
+    if hold then
+        HoldLane(guid)
+    else
+        self:RailsLiveHidden(guid, false)
+    end
+end
+
+-- A teammate's icon whose count gate a read closed, or will close, leaves its
+-- mob instead of holding an empty slot (KT.IconFate). event: "unplaced", a
+-- credit of theirs that does not move their icon; "mass" or "grip", a growth
+-- of theirs that is no kick. Nothing without a live icon.
+function KT:PlatesIconFate(guid, event)
+    local e = guid and P.live[guid]
+    if not e then return end
+    local member = self.partyMembers[guid]
+    local isPlayer = member ~= nil and member.unit == "player"
+    local cooling = member ~= nil and KT.MainCooling(member, GetTime())
+    local fate = KT.IconFate(isPlayer, event, cooling)
+    if DEBUG_KTP then KE:Print("[KTP] fate " .. dbgguid(guid) .. " " .. tostring(event) .. " -> " .. fate) end
+    if fate == "now" then
+        self:ReleaseLive(guid, true)
+    elseif fate == "feed" then
+        e.releaseAtFeed = true
+    end
 end
 
 ---------------------------------------------------------------------------------
@@ -1678,29 +1442,32 @@ end
 -- A live icon's baseline is the first read at or after its kick, so it holds
 -- that kick's own growth. It is fed only past its own cooldown, so a grip
 -- during a cooldown never cuts a running swipe; a read during the cooldown
--- is skipped, and the first read after it feeds, on a plate or off.
+-- is skipped, and the first read after it feeds, on a plate or off. Returns
+-- true instead of feeding when the icon is marked to leave at this feed.
 local function FeedLiveCount(e, member, cur, T)
     if e.needBase then
-        if T < e.kickAt - BASE_SLACK then return end
+        if T < e.kickAt - BASE_SLACK then return false end
         e.needBase, e.cBase, e.cGen = false, cur, KT.meterFight
-        return
+        return false
     end
-    if e.cGen == nil or cur == nil then return end
-    if e.cBase == nil and e.cGen == KT.meterFight then return end
-    if KT.MainCooling(member, T) then return end
+    if e.cGen == nil or cur == nil then return false end
+    if e.cBase == nil and e.cGen == KT.meterFight then return false end
+    if KT.MainCooling(member, T) then return false end
+    if e.releaseAtFeed then return true end
     e.cCur = cur
     RefeedLive(e)
+    return false
 end
 
 -- A cell closes again once its teammate interrupted again, fed only past the
 -- cell's own cooldown; a read during it is skipped, and the first read after
 -- it feeds. A cell from an older fight keeps its last feed until its ghost
 -- ends: its totals and the new fight's cannot be compared.
-local function FeedCellCount(cell, cur, T, leftward)
+local function FeedCellCount(cell, cur, T)
     if cur == nil or cell.gen ~= KT.meterFight then return end
     if T < cell.cdStart + cell.cdDur then return end
     cell.cCur = cur
-    FeedCellB(cell, leftward)
+    FeedCellB(cell)
 end
 
 -- Each update's gate-slot totals as read (opaque). The cached packet lives
@@ -1722,21 +1489,28 @@ function KT:PlatesCounts(T, totals)
 end
 
 -- Every live icon, ghost cell and lane fed once from a read's totals, on a
--- plate or off; a cell only its count gate and step pairs.
+-- plate or off; a cell only its count gate. A teammate's icon marked to
+-- leave at its feed leaves here instead of closing.
 function KT:FeedCounts(T, totals)
+    local stale = P.stale
     for guid, e in pairs(P.live) do
         local member = self.partyMembers[guid]
-        if member and member.unit ~= "player" then
-            FeedLiveCount(e, member, totals[self:GateSlotOf(member)], T)
+        if member and member.unit ~= "player" and FeedLiveCount(e, member, totals[self:GateSlotOf(member)], T) then
+            stale[#stale + 1] = guid
         end
     end
-    local leftward = self.db.PlateSide == "LEFT"
+    for i = #stale, 1, -1 do
+        local guid = stale[i]
+        stale[i] = nil
+        if DEBUG_KTP then KE:Print("[KTP] fate " .. dbgguid(guid) .. " feed -> released") end
+        self:ReleaseLive(guid, true)
+    end
     for i = 1, #P.ghosts do
         local g = P.ghosts[i]
         for k = 1, g.used do
             local cell = g.cells[k]
             local member = self.partyMembers[cell.guid]
-            if member then FeedCellCount(cell, totals[self:GateSlotOf(member)], T, leftward) end
+            if member then FeedCellCount(cell, totals[self:GateSlotOf(member)], T) end
         end
     end
     self:FeedLanes(T)
@@ -1806,8 +1580,7 @@ function KT:MakeGhost(T, unit, stamp)
     end
     local left = T + longest - GetTime()
     if n == 0 or left <= 0 then
-        local leftward = self.db.PlateSide == "LEFT"
-        for k = 1, n do ParkCell(g.cells[k], leftward) end
+        for k = 1, n do ParkCell(g.cells[k]) end
         P.free.ghost[#P.free.ghost + 1] = g
         return
     end
@@ -1844,7 +1617,7 @@ function KT:PlaceGhost(g, unit)
         return
     end
     g.mobGuid = KE:GetSafeUnitGUID(unit)
-    if g.styleGen ~= P.styleGen then StyleGhost(g) else ChainGhost(g) end
+    if g.styleGen ~= P.styleGen then StyleGhost(g) end
     PaintGhost(g)
     for k = 1, g.used do
         local cell = g.cells[k]
@@ -1892,17 +1665,16 @@ function KT:ReleaseGhost(g)
     local old = self:Unplace(g)
     if old then self:RelinkPlate(old) end
     LanesAfter(g)
-    local leftward = self.db.PlateSide == "LEFT"
-    for k = 1, g.used do ParkCell(g.cells[k], leftward) end
+    for k = 1, g.used do ParkCell(g.cells[k]) end
     g.used, g.t, g.plate, g.mobGuid, g.stamp, g.endAt = 0, nil, nil, nil, nil, nil
     g.seq = g.seq + 1
     P.free.ghost[#P.free.ghost + 1] = g
 end
 
 -- A sure kick of the member takes their cells out of every ghost that started
--- at or before it; a ghost left with none goes. Returns whether any cell went.
+-- at or before it; a ghost left with none goes, and one left with some keeps
+-- its slot. Returns whether any cell went.
 function KT:PlatesSupersede(guid, upto)
-    local leftward = self.db.PlateSide == "LEFT"
     local changed = false
     for i = #P.ghosts, 1, -1 do
         local g = P.ghosts[i]
@@ -1911,7 +1683,7 @@ function KT:PlatesSupersede(guid, upto)
             for k = 1, g.used do
                 local cell = g.cells[k]
                 if cell.guid == guid then
-                    ParkCell(cell, leftward)
+                    ParkCell(cell)
                 else
                     kept = kept + 1
                     if kept ~= k then
@@ -1923,12 +1695,7 @@ function KT:PlatesSupersede(guid, upto)
             if kept ~= g.used then
                 changed = true
                 g.used = kept
-                if kept == 0 then
-                    self:ReleaseGhost(g)
-                else
-                    ChainGhost(g)
-                    if g.unit then self:RelinkPlate(g.unit) end
-                end
+                if kept == 0 then self:ReleaseGhost(g) end
             end
         end
     end
@@ -2005,8 +1772,8 @@ end
 
 -- A plate's rail: up while its marker index reads as a number on a hostile
 -- plate and some kicker has a marker. Styled only when its stamps are old,
--- placed only when its host or style moved; the plate's next layout pass
--- lays it out, feeds it, shows it and hands it to the driver.
+-- attached only when its host or style moved; the plate's next layout pass
+-- seats it, feeds it, shows it and hands it to the driver.
 function KT:RailsPlate(unit)
     local rail = P.rails[unit]
     local ok, index, refused = false, nil, false
@@ -2029,6 +1796,7 @@ function KT:RailsPlate(unit)
     end
     if rail.styleGen ~= P.styleGen or rail.kickGen ~= P.kickGen then StyleRail(rail) end
     DressRail(rail)
+    rail.ghostMoved = nil
     local host = HostOf(unit)
     if rail.placedHost ~= host or rail.placedGen ~= P.styleGen then
         if not Attach(rail, unit) then
@@ -2036,7 +1804,6 @@ function KT:RailsPlate(unit)
             self:ReleaseRail(rail)
             return
         end
-        if made then rail:Hide() end
     end
     rail.syncPending = true
     if DEBUG_KTP then DebugLanes(made and "RailsPlate new" or "RailsPlate again", unit, rail) end
@@ -2078,7 +1845,8 @@ function KT:RailsKicker(guid)
 end
 
 -- One member's lane on every rail fed their count as read at T: their live
--- icon left every plate, or a ghost holding their cell came or went.
+-- icon left every plate, or a ghost holding their cell came or went. Rows
+-- whose lanes moved close up in the same call.
 function KT:RailsCounts(guid, cur, T)
     local i, member = P.laneOf[guid], self.partyMembers[guid]
     if not i or not member then return end
@@ -2086,17 +1854,20 @@ function KT:RailsCounts(guid, cur, T)
         local lane = rail.lanes[i]
         if lane and lane.guid == guid then FeedLaneCount(lane, member, cur, T) end
     end
+    for _, rail in pairs(P.rails) do RelinkMoved(rail) end
 end
 
--- Every lane's count gate fed again: a read.
+-- Every lane's count gate fed again: a read. Rows whose lanes moved close up
+-- in the same call.
 function KT:FeedLanes(T)
     for _, rail in pairs(P.rails) do FeedRailCounts(rail, T) end
+    for _, rail in pairs(P.rails) do RelinkMoved(rail) end
 end
 
 -- Each dressed lane's gate drops to its floor, a plain value, so the rail
 -- draws no lane until its next plate's index is fed; its count gates are
--- whole again. The plate's row is laid out again without it, and the driver
--- stops with the last rail.
+-- whole again and its clips park on the rail. The plate's row is laid out
+-- again without it, and the driver stops with the last rail.
 function KT:ReleaseRail(rail)
     local unit = rail.plate
     if not unit then return end
@@ -2104,8 +1875,8 @@ function KT:ReleaseRail(rail)
     P.rails[unit] = nil
     P.railCount = P.railCount - 1
     if P.railCount == 0 and P.railDriver then P.railDriver:Hide() end
-    rail.plate, rail.feed, rail.syncPending = nil, nil, nil
-    rail.placedHost, rail.placedGen, rail.shownCount = nil, nil, 0
+    rail.plate, rail.feed, rail.syncPending, rail.ghostMoved = nil, nil, nil, nil
+    rail.placedHost, rail.placedGen = nil, nil
     if P.rows[unit] then self:RelinkPlate(unit) end
     for i = 1, #rail.lanes do
         local lane = rail.lanes[i]
@@ -2113,6 +1884,7 @@ function KT:ReleaseRail(rail)
         lane.icon.cd:Clear()
         lane.guid, lane.cBase, lane.cCur, lane.ghostFed = nil, nil, nil, nil
         ResetWhole(lane.gateB, lane.fillB, lane.clipB)
+        ParkLane(lane.clip, rail)
     end
     Park(rail)
     P.free.rail[#P.free.rail + 1] = rail
@@ -2255,6 +2027,7 @@ function KT:PlatesReset()
     end
     wipe(P.dirty)
     wipe(P.liveHidden)
+    wipe(P.holdSeq)
     if P.railDriver then P.railDriver:Hide() end
 end
 

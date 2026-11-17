@@ -171,7 +171,7 @@ GUIFrame:RegisterContent("KickTrackerPlates", function(scrollChild, yOffset)
     rowPD2:AddWidget(plateSideDropdown, 0.5)
     manager:Register(plateSideDropdown, "plates")
 
-    local plateGapSlider = GUIFrame:CreateSlider(rowPD2, "Gap to Health Bar", {
+    local plateGapSlider = GUIFrame:CreateSlider(rowPD2, "Gap to Nameplate", {
         min = 0, max = 20, step = 1,
         value = db.PlateBarGap or 4,
         callback = function(val) db.PlateBarGap = val; ApplySettings() end,
