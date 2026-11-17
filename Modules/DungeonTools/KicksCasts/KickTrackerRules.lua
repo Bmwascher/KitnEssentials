@@ -643,6 +643,15 @@ function KT.IconFate(isPlayer, event, cooling)
     return "keep"
 end
 
+-- A nameplate's frame level when the call returned it as a plain number;
+-- nil for a failed call, a secret level or no number, and the caller then
+-- hosts on its own layer.
+function KT.PlateLevel(callOk, level, levelSecret)
+    if not callOk or levelSecret then return nil end
+    if type(level) ~= "number" then return nil end
+    return level
+end
+
 ---------------------------------------------------------------------------------
 -- Activation
 ---------------------------------------------------------------------------------

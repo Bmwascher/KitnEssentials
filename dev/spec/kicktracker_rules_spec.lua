@@ -790,6 +790,21 @@ describe("KickTracker teammate icon release", function()
     end)
 end)
 
+describe("KickTracker plate host level", function()
+    it("takes a level read plainly as a number and refuses any other read", function()
+        local KT = L.loadKickTrackerRules()
+        local rows = {
+            { name = "a plain level is taken", ok = true, level = 7, secret = false, want = 7 },
+            { name = "a failed call is refused", ok = false, level = "error text", secret = false, want = nil },
+            { name = "a secret level is refused", ok = true, level = 7, secret = true, want = nil },
+            { name = "a missing level is refused", ok = true, level = nil, secret = false, want = nil },
+        }
+        for _, row in ipairs(rows) do
+            assert.equals(row.want, KT.PlateLevel(row.ok, row.level, row.secret), row.name)
+        end
+    end)
+end)
+
 describe("KickTracker activation", function()
     local DUNGEON = { inInstance = true, instanceType = "party", inGroup = true, inRaid = false }
     local DUNGEON_SOLO = { inInstance = true, instanceType = "party", inGroup = false, inRaid = false }

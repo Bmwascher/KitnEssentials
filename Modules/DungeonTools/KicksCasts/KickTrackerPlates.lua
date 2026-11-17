@@ -146,12 +146,16 @@ local function EuiPlateOf(plate)
 end
 
 -- On, the lift draws over every nameplate. Off, the element joins the
--- nameplate itself, so a plate that covers it hides it.
+-- nameplate itself, so a plate that covers it hides it; a nameplate whose
+-- level reads secret or fails (KT.PlateLevel) leaves it on the lift.
 local function HostOf(unit)
     if KT.db.PlateAboveOverlap ~= false then return P.lift, "HIGH", LIFT_LEVEL end
     local plate = C_NamePlate.GetNamePlateForUnit(unit)
     if not plate then return nil end
-    return plate, plate:GetFrameStrata(), plate:GetFrameLevel() + PLATE_TOP
+    local ok, read = pcall(plate.GetFrameLevel, plate)
+    local level = KT.PlateLevel(ok, read, issecretvalue(read))
+    if not level then return P.lift, "HIGH", LIFT_LEVEL end
+    return plate, plate:GetFrameStrata(), level + PLATE_TOP
 end
 
 local function EnsureLift()
@@ -443,7 +447,7 @@ local function Attach(e, unit)
     e:SetParent(host)
     Scaled(e)
     LEVEL[e.kind](e, strata, level)
-    e.placedHost, e.placedGen = host, P.styleGen
+    e.placedHost, e.placedGen, e.placedStrata, e.placedLevel = host, P.styleGen, strata, level
     e.unit = unit
     if e.kind == "live" then KT:RailsLiveHidden(e.guid, true) end
     return true
@@ -454,7 +458,7 @@ local function Park(e)
     e:SetParent(P.lift)
     ParkAt(e)
     e.unit = nil
-    e.placedHost, e.placedGen = nil, nil
+    e.placedHost, e.placedGen, e.placedStrata, e.placedLevel = nil, nil, nil, nil
 end
 
 -- Kinds that wait for their mob's plate to come back, and how each is released.
@@ -585,9 +589,11 @@ end
 
 -- A cell moved to index k takes that index's levels, so a later cell still
 -- draws over an earlier one. Its gates keep the ghost's own level, which no
--- index changes.
+-- index changes. The base is the level Attach stamped, never a read-back; a
+-- ghost on no host gets every cell's level when Attach places it.
 local function LevelCell(g, cell, k)
-    local base = g:GetFrameLevel() + 1 + CELL_LEVELS * (k - 1)
+    if not g.placedHost then return end
+    local base = g.placedLevel + 1 + CELL_LEVELS * (k - 1)
     cell.clip:SetFrameLevel(base)
     cell.clipB:SetFrameLevel(base)
     cell.icon:SetFrameLevel(base + 1)
@@ -688,7 +694,7 @@ local function StyleRail(rail)
         SizeGate(lane.gateB, lane.icon, cw)
         HangWhole(lane.clipB, lane.fillB, lane.gateB)
     end
-    if built and rail.placedHost then LevelRail(rail, rail:GetFrameStrata(), rail:GetFrameLevel()) end
+    if built and rail.placedHost then LevelRail(rail, rail.placedStrata, rail.placedLevel) end
     rail.styleGen, rail.kickGen = P.styleGen, P.kickGen
 end
 
@@ -1874,7 +1880,7 @@ function KT:ReleaseRail(rail)
     P.railCount = P.railCount - 1
     if P.railCount == 0 and P.railDriver then P.railDriver:Hide() end
     rail.plate, rail.feed, rail.syncPending, rail.ghostMoved = nil, nil, nil, nil
-    rail.placedHost, rail.placedGen = nil, nil
+    rail.placedHost, rail.placedGen, rail.placedStrata, rail.placedLevel = nil, nil, nil, nil
     if P.rows[unit] then self:RelinkPlate(unit) end
     for i = 1, #rail.lanes do
         local lane = rail.lanes[i]
