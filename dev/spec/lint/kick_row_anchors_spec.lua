@@ -486,6 +486,11 @@ describe("Interrupt Tracker nameplate row anchors", function()
     end)
 
     it("R2: hangs element roots only from their listed relatives, with at most two fills on any path", function()
+        -- The graph comes from the lists, so it is the file's only while they
+        -- match the file's calls.
+        local text = Code(FILE)
+        assert.same(Counts(SETTERS), (SetterCalls(text)))
+        assert.same(Counts(CALLS), HelperCalls(text))
         local graph, memo = Graph(), {}
         assert.equals(2, Fills(graph, "lane.clipB", memo, {}), "positive control: a lane's count clip")
         assert.equals(1, Fills(graph, "e.clip", memo, {}), "positive control: a live icon's clip")
