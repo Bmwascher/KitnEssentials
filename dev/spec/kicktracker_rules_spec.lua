@@ -697,6 +697,99 @@ describe("KickTracker arrow hug", function()
     end)
 end)
 
+describe("KickTracker lane slots", function()
+    local function Lane(marker, shown, cooling)
+        return { marker = marker, shown = shown, cooling = cooling }
+    end
+
+    it("shares slots across markers: each marker's first shown lane takes L + 1", function()
+        local KT = L.loadKickTrackerRules()
+        local lanes = { Lane(1, true, false), Lane(2, true, false), Lane(3, true, true) }
+        KT.LaneSlots(2, lanes, {})
+        assert.same({ 3, 3, 3 }, { lanes[1].slotNo, lanes[2].slotNo, lanes[3].slotNo })
+    end)
+
+    it("puts a marker's ready lanes before its cooling lanes, each in list order", function()
+        local KT = L.loadKickTrackerRules()
+        local lanes = { Lane(4, true, true), Lane(4, true, false), Lane(4, true, true), Lane(4, true, false) }
+        KT.LaneSlots(1, lanes, {})
+        assert.same({ 4, 2, 5, 3 }, { lanes[1].slotNo, lanes[2].slotNo, lanes[3].slotNo, lanes[4].slotNo })
+    end)
+
+    it("gives a lane not shown no slot and leaves no hole for it", function()
+        local KT = L.loadKickTrackerRules()
+        local lanes = { Lane(5, true, false), Lane(5, false, false), Lane(5, true, false) }
+        lanes[2].slotNo = 9
+        KT.LaneSlots(0, lanes, {})
+        assert.equals(1, lanes[1].slotNo)
+        assert.is_nil(lanes[2].slotNo)
+        assert.equals(2, lanes[3].slotNo)
+    end)
+
+    it("returns the most lanes any one marker shows, 0 with none shown", function()
+        local KT = L.loadKickTrackerRules()
+        local counts = {}
+        local lanes = { Lane(1, true, false), Lane(2, true, true), Lane(2, true, false), Lane(3, false, false) }
+        assert.equals(2, KT.LaneSlots(0, lanes, counts))
+        assert.equals(0, KT.LaneSlots(4, { Lane(1, false, false) }, counts))
+    end)
+end)
+
+describe("KickTracker row order", function()
+    it("sorts every kick icon before every ghost, whatever their start times", function()
+        local KT = L.loadKickTrackerRules()
+        local ghost = { kind = "ghost", start = 1 }
+        for _, kind in ipairs({ "live", "sample" }) do
+            local icon = { kind = kind, ready = false, start = 50 }
+            assert.is_true(KT.RowBefore(icon, ghost), kind)
+            assert.is_false(KT.RowBefore(ghost, icon), kind)
+        end
+    end)
+
+    it("sorts ready kick icons before cooling ones, then by start time, and ghosts by start time", function()
+        local KT = L.loadKickTrackerRules()
+        local rows = {
+            { name = "ready before cooling", want = true,
+                a = { kind = "live", ready = true, start = 9 }, b = { kind = "live", ready = false, start = 1 } },
+            { name = "cooling after ready", want = false,
+                a = { kind = "live", ready = false, start = 1 }, b = { kind = "live", ready = true, start = 9 } },
+            { name = "earlier start first", want = true,
+                a = { kind = "live", ready = false, start = 1 }, b = { kind = "sample", ready = false, start = 2 } },
+            { name = "older ghost first", want = true,
+                a = { kind = "ghost", start = 3 }, b = { kind = "ghost", start = 4 } },
+            { name = "newer ghost after", want = false,
+                a = { kind = "ghost", start = 4 }, b = { kind = "ghost", start = 3 } },
+        }
+        for _, row in ipairs(rows) do
+            assert.equals(row.want, KT.RowBefore(row.a, row.b), row.name)
+        end
+    end)
+end)
+
+describe("KickTracker teammate icon release", function()
+    it("releases at once for a credit that places no icon, cooling or not", function()
+        local KT = L.loadKickTrackerRules()
+        assert.equals("now", KT.IconFate(false, "unplaced", false))
+        assert.equals("now", KT.IconFate(false, "unplaced", true))
+    end)
+
+    it("releases a mass or grip growth at once when ready and at the next feed when cooling", function()
+        local KT = L.loadKickTrackerRules()
+        for _, event in ipairs({ "mass", "grip" }) do
+            assert.equals("now", KT.IconFate(false, event, false), event)
+            assert.equals("feed", KT.IconFate(false, event, true), event)
+        end
+    end)
+
+    it("keeps the player's own icon whatever the event", function()
+        local KT = L.loadKickTrackerRules()
+        for _, event in ipairs({ "unplaced", "mass", "grip" }) do
+            assert.equals("keep", KT.IconFate(true, event, false), event)
+            assert.equals("keep", KT.IconFate(true, event, true), event)
+        end
+    end)
+end)
+
 describe("KickTracker activation", function()
     local DUNGEON = { inInstance = true, instanceType = "party", inGroup = true, inRaid = false }
     local DUNGEON_SOLO = { inInstance = true, instanceType = "party", inGroup = false, inRaid = false }

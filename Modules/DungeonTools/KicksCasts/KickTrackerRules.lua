@@ -593,6 +593,56 @@ function KT.GuestHugs(side, plateSide, gy, span, a0, a1)
     return gy < half and -gy < half
 end
 
+-- A rail's lanes after the row's L elements. A shown lane takes L plus its
+-- place among its own marker's shown lanes, ready ones first, then cooling
+-- ones, each in list order. Lanes of different markers share slots: a plate
+-- shows one marker's lanes at most. A lane not shown takes no slot. counts:
+-- scratch, wiped here. Returns the most lanes any one marker shows.
+function KT.LaneSlots(L, lanes, counts)
+    for m in pairs(counts) do counts[m] = nil end
+    local most = 0
+    for pass = 1, 2 do
+        local cooling = pass == 2
+        for i = 1, #lanes do
+            local lane = lanes[i]
+            if not lane.shown then
+                lane.slotNo = nil
+            elseif (lane.cooling == true) == cooling then
+                local n = (counts[lane.marker] or 0) + 1
+                counts[lane.marker] = n
+                lane.slotNo = L + n
+                if n > most then most = n end
+            end
+        end
+    end
+    return most
+end
+
+-- A row's order: every kick icon (live or sample) before every ghost; kick
+-- icons ready before cooling, then by start time; ghosts by start time.
+function KT.RowBefore(a, b)
+    local ga, gb = a.kind == "ghost", b.kind == "ghost"
+    if ga ~= gb then return gb end
+    local ra, rb = a.ready == true, b.ready == true
+    if ra ~= rb then return ra end
+    return (a.start or 0) < (b.start or 0)
+end
+
+-- A teammate's plate icon when a credit of theirs will not move it
+-- ("unplaced"), or when the meter counts a growth of theirs that is no kick
+-- ("mass", "grip"): "now" leaves at once; "feed" leaves at the first read past
+-- their cooldown, the read that would close its count gate; "keep" stays.
+-- The player's own icon is never fed, so it stays.
+function KT.IconFate(isPlayer, event, cooling)
+    if isPlayer then return "keep" end
+    if event == "unplaced" then return "now" end
+    if event == "mass" or event == "grip" then
+        if cooling then return "feed" end
+        return "now"
+    end
+    return "keep"
+end
+
 ---------------------------------------------------------------------------------
 -- Activation
 ---------------------------------------------------------------------------------
