@@ -790,17 +790,19 @@ describe("KickTracker teammate icon release", function()
     end)
 end)
 
-describe("KickTracker plate host level", function()
-    it("takes a level read plainly as a number and refuses any other read", function()
+describe("KickTracker plate reads", function()
+    it("takes a read that came back plainly as the wanted type and refuses any other", function()
         local KT = L.loadKickTrackerRules()
         local rows = {
-            { name = "a plain level is taken", ok = true, level = 7, secret = false, want = 7 },
-            { name = "a failed call is refused", ok = false, level = "error text", secret = false, want = nil },
-            { name = "a secret level is refused", ok = true, level = 7, secret = true, want = nil },
-            { name = "a missing level is refused", ok = true, level = nil, secret = false, want = nil },
+            { name = "plain level", ok = true, value = 7, secret = false, kind = "number", want = 7 },
+            { name = "plain strata", ok = true, value = "MEDIUM", secret = false, kind = "string", want = "MEDIUM" },
+            { name = "failed call", ok = false, value = "error text", secret = false, kind = "string", want = nil },
+            { name = "secret value", ok = true, value = "MEDIUM", secret = true, kind = "string", want = nil },
+            { name = "another type", ok = true, value = 7, secret = false, kind = "string", want = nil },
+            { name = "missing value", ok = true, value = nil, secret = false, kind = "number", want = nil },
         }
         for _, row in ipairs(rows) do
-            assert.equals(row.want, KT.PlateLevel(row.ok, row.level, row.secret), row.name)
+            assert.equals(row.want, KT.PlateRead(row.ok, row.value, row.secret, row.kind), row.name)
         end
     end)
 end)

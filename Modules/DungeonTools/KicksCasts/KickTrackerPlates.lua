@@ -150,15 +150,17 @@ end
 
 -- On, the lift draws over every nameplate. Off, the element joins the
 -- nameplate itself, so a plate that covers it hides it; a nameplate whose
--- level reads secret or fails (KT.PlateLevel) leaves it on the lift.
+-- level or strata reads secret or fails (KT.PlateRead) leaves it on the lift.
 local function HostOf(unit)
     if KT.db.PlateAboveOverlap ~= false then return P.lift, "HIGH", LIFT_LEVEL end
     local plate = C_NamePlate.GetNamePlateForUnit(unit)
     if not plate then return nil end
-    local ok, read = pcall(plate.GetFrameLevel, plate)
-    local level = KT.PlateLevel(ok, read, issecretvalue(read))
-    if not level then return P.lift, "HIGH", LIFT_LEVEL end
-    return plate, plate:GetFrameStrata(), level + PLATE_TOP
+    local okLevel, rawLevel = pcall(plate.GetFrameLevel, plate)
+    local okStrata, rawStrata = pcall(plate.GetFrameStrata, plate)
+    local level = KT.PlateRead(okLevel, rawLevel, issecretvalue(rawLevel), "number")
+    local strata = KT.PlateRead(okStrata, rawStrata, issecretvalue(rawStrata), "string")
+    if not level or not strata then return P.lift, "HIGH", LIFT_LEVEL end
+    return plate, strata, level + PLATE_TOP
 end
 
 local function EnsureLift()
