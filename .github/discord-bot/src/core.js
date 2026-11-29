@@ -295,8 +295,11 @@ function neutralizeProse(text) {
 const lf = (text) => String(text || '').replace(/\r\n?/g, '\n');
 
 // A fence the bot accepts: a line that starts, with no indent, with three or
-// more backticks or tildes, then at most one plain language word. Any other
-// fence-like line is text, its marks escaped, so GitHub opens nothing there.
+// more backticks or tildes and has no backtick after them. Other text than
+// one plain language word (FENCE_OPEN) is the block's first line, as Discord
+// shows it. Any other fence-like line is text, its marks escaped, so GitHub
+// opens nothing there.
+const FENCE_LINE = /^(`{3,}|~{3,})([^`]*)$/;
 const FENCE_OPEN = /^(`{3,}|~{3,})[ \t]*([A-Za-z0-9+#.-]*)[ \t]*$/;
 // GitHub reads at most this many backticks of a fence line, so a block that
 // holds a run this long cannot be outrun and stays text.
@@ -312,7 +315,7 @@ export function neutralize(text) {
     prose = [];
   };
   for (let i = 0; i < lines.length; i++) {
-    const open = FENCE_OPEN.exec(lines[i]);
+    const open = FENCE_LINE.exec(lines[i]);
     if (!open) {
       prose.push(lines[i]);
       continue;
@@ -324,14 +327,15 @@ export function neutralize(text) {
     const close = new RegExp('^ {0,3}' + open[1][0] + '{' + open[1].length + ',}[ \\t]*$');
     let end = i + 1;
     while (end < lines.length && !close.test(lines[end])) end++;
-    const body = lines.slice(i + 1, end);
+    const word = FENCE_OPEN.exec(lines[i]);
+    const body = [...(word ? [] : [open[2].trim()]), ...lines.slice(i + 1, end)];
     const longest = longestRun(body);
     if (longest >= MAX_FENCE) {
       prose.push(...lines.slice(i, end + 1));
     } else {
       flush();
       const fence = '`'.repeat(Math.max(3, longest + 1));
-      out.push([fence + open[2], ...body.map((l) => l.replace(/<!--/g, `<${ZWSP}!--`)), fence].join('\n'));
+      out.push([fence + (word ? word[2] : ''), ...body.map((l) => l.replace(/<!--/g, `<${ZWSP}!--`)), fence].join('\n'));
     }
     i = end;
   }

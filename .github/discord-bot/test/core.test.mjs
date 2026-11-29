@@ -212,6 +212,9 @@ test('a fenced code block keeps what the player typed, between fence lines the b
     // Windows and old Mac line endings are line endings.
     [`${fence(3)}\r\nx\r\n${fence(3)}\r\n@y <b>`, `${fence(3)}\nx\n${fence(3)}\n@\u200By &lt;b>`],
     [`${fence(3)}\rx\r${fence(3)}\r@y`, `${fence(3)}\nx\n${fence(3)}\n@\u200By`],
+    // Text on the fence line other than one language word is the block's first line, as Discord shows it.
+    [`${fence(3, 'Version: 1.2')}\na\n${fence(3)}\nmid\n${fence(3)}\nb\n${fence(3)}`, `${fence(3)}\nVersion: 1.2\na\n${fence(3)}\nmid\n${fence(3)}\nb\n${fence(3)}`],
+    [`${fence(3, 'lua title')}\n<b>`, `${fence(3)}\nlua title\n<b>\n${fence(3)}`],
   ]) assert.equal(C.neutralize(text), want, text);
 });
 
@@ -221,7 +224,8 @@ test('a fence-like line the bot does not accept is text, with its marks escaped'
     ['  ```\n<b>\n  ```', `${esc('  ```')}\n&lt;b>\n${esc('  ```')}`],
     ['- ```\n<b>', `${esc('- ```')}\n&lt;b>`],
     ['> ~~~\n> <b>', `> ${esc('~~~')}\n> &lt;b>`],
-    ['```lua title\n<b>', `${esc('```lua title')}\n&lt;b>`],
+    // A backtick after the marks makes it inline code, never a fence.
+    ['```a``` <b>', `${esc('```a```')} &lt;b>`],
     // GitHub reads at most 255 backticks of a fence line, so a block holding a run that long stays text.
     [`~~~\n${fence(255)}\n~~~\n<b>`, `${esc('~~~')}\n${esc(fence(255))}\n${esc('~~~')}\n&lt;b>`],
   ]) assert.equal(C.neutralize(text), want, text);
