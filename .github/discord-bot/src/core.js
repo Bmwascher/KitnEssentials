@@ -921,11 +921,16 @@ export function discordText(s) {
   return noLinks(oneLine(s).replace(/[\\*_~|>`<[\]]/g, '\\$&'));
 }
 
+// A username as code, beside a mention: Discord shows a mention of someone
+// who left the server as an unknown user.
+const usernameTag = (username) => `(\`${oneLine(username).replace(/`/g, '')}\`)`;
+
 // A staff member in the bot's own messages: their mention, which shows their
-// server name and pings no one (each message's allowed_mentions), or a name
-// an older filing record saved, as text.
-export const staffRef = (user) => `<@${user.id}>`;
-export const shownStaff = (by) => (/^<@\d+>$/.test(String(by)) ? by : discordText(by));
+// server name and pings no one (each message's allowed_mentions), and their
+// username; or what an older filing record saved: a bare mention, or a name
+// as text.
+export const staffRef = (user) => `<@${user.id}> ${usernameTag(user.username)}`;
+export const shownStaff = (by) => (/^<@\d+>( \(`[^`\n]*`\))?$/.test(String(by)) ? by : discordText(by));
 
 // The message flag that shows no link previews: a card stays text whatever a
 // name holds.
@@ -951,7 +956,7 @@ export const BY_RIGHT_CLICK = 'a moderator can open the post and right-click a m
 // way to file it by hand. `moved` names who moved the post here.
 export function queueCard({ guildId, forumId, postId, author, client, type, starterGone = false, moved = null }) {
   const who = author && (/^\d+$/.test(String(author.id ?? '')) ? `<@${author.id}>` : discordText(author.name));
-  const by = author ? `by ${who}${author.username ? ` (\`${oneLine(author.username).replace(/`/g, '')}\`)` : ''}` : '';
+  const by = author ? `by ${who}${author.username ? ` ${usernameTag(author.username)}` : ''}` : '';
   const second = [by, type, client].filter(Boolean).join(' · ');
   const lines = [cardHead(forumId, postId), second,
     starterGone ? `Its first message was deleted: ${BY_RIGHT_CLICK}` : '', moved ? `Moved by ${shownStaff(moved)}` : ''].filter(Boolean);

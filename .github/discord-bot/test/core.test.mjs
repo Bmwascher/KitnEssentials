@@ -962,10 +962,12 @@ test('a moved post\'s card mentions the mover, and the moved messages link both 
   assert.equal(C.MESSAGES.movedTo({ to: 'https://discord.com/channels/1/990', by: '<@8>' }), 'This post moved to https://discord.com/channels/1/990 (moved by <@8>).');
 });
 
-test('a staff member shows as their mention; a name an older record saved stays text', () => {
-  assert.equal(C.staffRef({ id: '5', username: 'moddy' }), '<@5>');
+test('a staff member shows as their mention and username; an older record stays as saved', () => {
+  assert.equal(C.staffRef({ id: '5', username: 'moddy' }), '<@5> (`moddy`)', 'a member who left still reads by username');
+  assert.equal(C.staffRef({ id: '5', username: 'mo‮d`dy' }), '<@5> (`moddy`)', 'direction marks and backticks dropped');
   for (const [why, by, want] of [
-    ['a mention', '<@5>', '<@5>'],
+    ['a mention and username', '<@5> (`moddy`)', '<@5> (`moddy`)'],
+    ['an older record\'s mention', '<@5>', '<@5>'],
     ['an older record\'s name', 'Mod_x', 'Mod\\_x'],
     ['a name that only starts like a mention', '<@5> hi', '\\<@5\\> hi'],
   ]) assert.equal(C.shownStaff(by), want, why);

@@ -14,8 +14,9 @@ moderator) presses the button, checks a short form, and the bot files the
 issue in the repo the form names. The bot then replies to the filed message
 with "tracked as KE #17", which pings its author, tags the post **Triaged**
 when it shows no status yet, renames the post to the issue's title (see The
-issue), and changes the card to "Filed as KE #17 by @moderator" (a mention
-that pings no one). Moderators can still right-click any post or message > **Apps > Send
+issue), and changes the card to "Filed as KE #17 by @moderator (`username`)"
+(a mention that pings no one; the username still reads when they leave the
+server). Moderators can still right-click any post or message > **Apps > Send
 to GitHub** for the same form; the reply then goes to that message, and the
 post's card is marked filed too. A greeting from an earlier version that still
 shows its own button keeps working; once the reply exists, the bot deletes it,
