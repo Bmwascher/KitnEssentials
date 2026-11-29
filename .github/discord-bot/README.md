@@ -1296,14 +1296,14 @@ Accepted on purpose; each line says how you would notice it.
   never resends or drops it.
 - Only a code block whose opening fence starts a line keeps its characters;
   the bot writes its fence lines. After the opening run of backticks, text
-  other than one plain language word becomes the block's first line (a
-  backtick there makes the line text); after an opening run of tildes, only
-  one plain language word may follow. A backtick block ends, as in Discord,
-  at the next three backticks anywhere on a line. The rest of that line,
-  without its leading spaces, is text, unless it starts with three more
-  backticks: then it is read as a new opening fence line. A tilde block ends only
-  at a line of tildes. An indented opening
-  fence, or one in a list or quote, shows as plain text, and so does
+  other than one plain language word becomes the block's first line (three
+  backticks in a row there make the line text); after an opening run of
+  tildes, only one plain language word may follow. A backtick block ends, as
+  in Discord, at the next three backticks anywhere on a line. The rest of that
+  line, without its leading spaces, is text, unless it starts with three more
+  backticks: then it is read as a new opening fence line. A tilde block ends
+  only at a line of tildes. An indented opening fence, or one in a list or
+  quote, shows as plain text, and so does
   inline code: its backticks show, and a `*` or a backslash inside can rarely
   be read as formatting. A diagram word such as `mermaid` is kept, so GitHub
   draws that block. Code

@@ -220,6 +220,7 @@ test('a fenced code block keeps what the player typed, between fence lines the b
     [`${fence(3)}\rx\r${fence(3)}\r@y`, `${fence(3)}\nx\n${fence(3)}\n@\u200By`],
     // Text on the fence line other than one language word is the block's first line, as Discord shows it.
     [`${fence(3, 'Version: 1.2')}\na\n${fence(3)}\nmid\n${fence(3)}\nb\n${fence(3)}`, `${fence(3)}\nVersion: 1.2\na\n${fence(3)}\nmid\n${fence(3)}\nb\n${fence(3)}`],
+    [`${fence(3, "in function `Foo'")}\na\n${fence(3)}\nmid`, `${fence(3)}\nin function \`Foo'\na\n${fence(3)}\nmid`],
     [`${fence(3, '  x = 1  ')}\ny\n${fence(3)}`, `${fence(3)}\n  x = 1\ny\n${fence(3)}`],
     [`${fence(3, 'lua <!-- title')}\n<b>`, `${fence(3)}\nlua <\u200B!-- title\n<b>\n${fence(3)}`],
   ]) assert.equal(C.neutralize(text), want, text);
