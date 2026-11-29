@@ -320,15 +320,21 @@ export function neutralize(text) {
       prose.push(lines[i]);
       continue;
     }
-    // The block ends at a line of up to three spaces, then the same mark at
-    // least as long, then only spaces or tabs (CommonMark), or at the end of
-    // the text. Where it ends here only decides how much shows as code: the
-    // fence lines written below leave GitHub no other place to end it.
-    const close = new RegExp('^ {0,3}' + open[1][0] + '{' + open[1].length + ',}[ \\t]*$');
+    // A backtick block ends where Discord ends it, at the next three
+    // backticks, and the rest of that line is read again as text. A tilde
+    // block ends at a line of up to three spaces, then at least as many
+    // tildes, then only spaces or tabs (CommonMark). Either runs to the end of
+    // the text when nothing ends it. Where it ends here only decides how much
+    // shows as code: the fence lines written below leave GitHub no other
+    // place to end it.
+    const ticks = open[1][0] === '`';
+    const close = ticks ? /```/ : new RegExp('^ {0,3}~{' + open[1].length + ',}[ \\t]*$');
     let end = i + 1;
     while (end < lines.length && !close.test(lines[end])) end++;
+    const at = ticks && end < lines.length ? lines[end].indexOf('```') : -1;
+    const last = at > 0 && lines[end].slice(0, at).trim() ? [lines[end].slice(0, at)] : [];
     const word = FENCE_OPEN.exec(lines[i]);
-    const body = [...(word ? [] : [open[2].trim()]), ...lines.slice(i + 1, end)];
+    const body = [...(word ? [] : [open[2].trim()]), ...lines.slice(i + 1, end), ...last];
     const longest = longestRun(body);
     if (longest >= MAX_FENCE) {
       prose.push(...lines.slice(i, end + 1));
@@ -337,7 +343,10 @@ export function neutralize(text) {
       const fence = '`'.repeat(Math.max(3, longest + 1));
       out.push([fence + (word ? word[2] : ''), ...body.map((l) => l.replace(/<!--/g, `<${ZWSP}!--`)), fence].join('\n'));
     }
-    i = end;
+    if (at >= 0 && lines[end].length > at + 3) {
+      lines[end] = lines[end].slice(at + 3);
+      i = end - 1;
+    } else i = end;
   }
   flush();
   return out.join('\n');

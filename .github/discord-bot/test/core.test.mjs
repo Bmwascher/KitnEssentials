@@ -205,10 +205,12 @@ test('a fenced code block keeps what the player typed, between fence lines the b
     // A tilde fence, and an unclosed one, get backtick fence lines, closed.
     [`~~~\n${inner}\n~~~`, `${fence(3)}\n${inner}\n${fence(3)}`],
     [`${fence(3)}\n${inner}`, `${fence(3)}\n${inner}\n${fence(3)}`],
-    // A closing line indented up to three spaces ends the block; what follows is text.
-    [`${fence(3)}\nx\n  ${fence(4)}\n@y <b>`, `${fence(3)}\nx\n${fence(3)}\n@\u200By &lt;b>`],
-    // A line the bot does not take as the end stays inside, and the bot's fence outruns it.
-    [`${fence(3)}\nx\n\t${fence(3)}\n@y <b>`, `${fence(4)}\nx\n\t${fence(3)}\n@y <b>\n${fence(4)}`],
+    // A backtick block ends at the next three backticks, anywhere on a line, as in Discord;
+    // the rest of that line is text again.
+    [`${fence(3)}\nx\n  ${fence(4)}\n@y <b>`, `${fence(3)}\nx\n${fence(3)}\n\\\`\n@\u200By &lt;b>`],
+    [`${fence(3)}\nerror <b>${fence(3)} thanks\nmid\n${fence(3)}\nb\n${fence(3)}`, `${fence(3)}\nerror <b>\n${fence(3)}\n thanks\nmid\n${fence(3)}\nb\n${fence(3)}`],
+    // A tilde block ends only at a line of tildes; a backtick line inside stays, and the bot's fence outruns it.
+    [`~~~\nx\n${fence(3)}\n@y <b>\n~~~`, `${fence(4)}\nx\n${fence(3)}\n@y <b>\n${fence(4)}`],
     // Windows and old Mac line endings are line endings.
     [`${fence(3)}\r\nx\r\n${fence(3)}\r\n@y <b>`, `${fence(3)}\nx\n${fence(3)}\n@\u200By &lt;b>`],
     [`${fence(3)}\rx\r${fence(3)}\r@y`, `${fence(3)}\nx\n${fence(3)}\n@\u200By`],
