@@ -25,9 +25,7 @@ button, and moderators can right-click > **Apps > Move post**, to move a post
 to another player forum (see Moving a post). Its **Add to issue** button (an
 approved role or a moderator) and the right-click **Apps > Add to issue**
 (moderators) add a repeat report to an issue the bot already filed, in place
-of a second issue (see Adding a repeat report). For a bug, "now tracked" also
-asks the player to paste the text of the addon's in-game Report a Problem
-window in the post; the bot does not copy it to GitHub.
+of a second issue (see Adding a repeat report).
 
 The greeting and the card go out in the same scan: new posts are greeted
 first, then cards still owed by older posts go out, then the new posts'
