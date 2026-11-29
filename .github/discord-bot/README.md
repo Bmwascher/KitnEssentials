@@ -41,6 +41,10 @@ first message was deleted gets a card without the button, which says a
 moderator can open the post and right-click a message in it: the form files
 the first message, and the right-click command is for moderators only.
 
+With the doorbell (see The doorbell) the greeting and the card go out about
+14 seconds after the post is made, and the scan is the backup for any post a
+ring misses.
+
 A card can still offer **Send to GitHub** after its post is filed (see Known
 limits). Pressing a card of a post already filed is safe: the bot first
 checks whether the post is on GitHub (its saved filing record, else every
@@ -172,7 +176,7 @@ whose saved record still cannot be read an hour after the post was made. The
 alert names each post given up on that no earlier alert named; one the
 moderator channel refused to show is named again the next day.
 
-Two halves, no always-on server:
+Three parts, the last one optional:
 
 - `src/` is a **Cloudflare Worker** (free plan, or Workers Paid for repos
   with thousands of bot issues, see Known limits): it answers the button, the
@@ -185,6 +189,9 @@ Two halves, no always-on server:
   status job fails until the secret is added, and the merge plan still skips.
   A status run whose issues could not be listed to check fails too, saying
   so; re-run it.
+- `gateway/` is the **doorbell**, the one always-on part, which rings the
+  Worker the moment a post is made (see The doorbell). Without it, the scan
+  greets each post within about a minute. While it runs, the bot shows online.
 
 None of this ships to players: `.github` is excluded from sync and builds.
 
@@ -988,6 +995,35 @@ checklist job, run alongside.
 
 ## Known limits
 
+- The doorbell down or reconnecting (at most one connection every 2 minutes)
+  leaves new posts to the scan. While `DOORBELL_SECRET` is set, a post
+  becomes the scan's at 30 seconds old, and the scan then takes up what it
+  still needs (its greeting and card, or the card alone after a ring that
+  greeted it): usually within about a minute and a half, longer when many
+  posts wait for the scan's per-run shares.
+- While `DOORBELL_SECRET` is set and the doorbell is down, a post closed
+  (archived or locked) in its first 30 seconds is not messaged while closed,
+  and once reopened it may get its greeting and card late or not at all. The
+  same holds without the doorbell for a post closed before the minute's scan
+  reached it; the 30 seconds widen that window.
+- Discord allows a bot 1,000 new gateway sessions a day. One doorbell stays
+  far below that; two doorbells on the same bot (a PC doorbell left running
+  beside Railway's) that both keep failing to connect can use it up, and
+  fast greetings then stop until Discord renews it while the scan keeps
+  greeting. Each start or redeploy of a doorbell uses one session.
+- `/bot-check` checks neither the doorbell nor `DOORBELL_SECRET`: a wrong
+  secret shows as `401` in the doorbell's log, and the bot showing offline
+  shows the doorbell is down.
+- A post deleted within seconds of being made leaves a failed ring (`500`)
+  in the Worker log and gets nothing.
+- Two sends of one post's greeting or card make one message (Discord keeps
+  the first for a few minutes by its one-time tag), but both senders then
+  save its id, and KV takes one write a second to a key. The second save can
+  be refused: from a ring, the Worker's log shows `ring for post <id> left
+  for the scan` and nothing else follows; from the scan (a ring still running
+  when its post is 30 seconds old), it is saved as the scan's last problem,
+  which the next daily alert can show. Nothing is sent twice.
+
 Accepted on purpose; each line says how you would notice it.
 
 - The bot trusts its own KV records (`thread:`, `issue:`, `movedfrom:`,
@@ -1148,10 +1184,8 @@ Accepted on purpose; each line says how you would notice it.
   the broken comment or mend it as the bot wrote it.
 - A Discord link in a PR to a post whose issue carries the label in another
   letter case (`From-Discord`) gets a merge-plan line too.
-- A post can rarely get two greetings when two scans overlap (a scan that runs
-  longer than a minute).
 - A queue card can stay live on a filed post, or a post can get two cards:
-  two overlapping scans, a card send whose answer was lost and that has since
+  a card send whose answer was lost and that has since
   scrolled past the queue channel's last 100 messages, a card posted while
   its post was being filed, a post archived, locked or deleted in the moment
   between the scan's read of it and its card, or a failed card edit. Nothing
@@ -1612,6 +1646,53 @@ Accepted on purpose; each line says how you would notice it.
   - An issue whose Discord post was deleted can still be added to; its
     added players are promised pings in a post that is gone, and get none.
 
+## The doorbell
+
+An optional program in `gateway/` (Node 22 or later, no installs) that holds
+one connection to Discord's gateway. Each time a thread is made it waits 12
+seconds, then tells the Worker (`POST /doorbell`) the thread's id, and the
+Worker greets the post and posts its card at once, with the same steps and
+checks as the scan: a thread outside `FORUMS`, of another server, filed,
+moved or closed gets nothing. It sends nothing to Discord itself, reads no
+messages, and keeps no settings beyond the three below. Run one doorbell per
+bot. While `DOORBELL_SECRET` is set, the scan leaves posts under 30 seconds
+old to the doorbell and takes up any post a ring missed after that; without
+the secret the Worker scans as before and refuses every ring.
+
+The shared secret: make one with
+`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`,
+set it on the Worker with `npx wrangler@3 secret put DOORBELL_SECRET`, and
+give the doorbell the same value.
+
+Its log lines: `doorbell: ready as <bot>` (connected); `ring <id>: 200` (the
+Worker took the ring; what it did shows in Discord and in the Worker's log,
+where a step that failed reads `ring for post <id> left for the scan`);
+`ring <id>: 401` (the two secrets differ); `ring <id>: 500` (the Worker
+failed, as for a post deleted at once; its log says why); `ring <id> failed`
+(the request did not complete); `connecting again in <n> s` (the connection
+dropped; it reconnects at most once every 2 minutes, and the scan covers new
+posts meanwhile).
+
+**Trial on a PC.** Set the Worker secret and deploy. Then, in `gateway/`:
+
+    $env:DISCORD_BOT_TOKEN="<the test bot's token>"; $env:WORKER_URL="<the URL npm run deploy printed>"; $env:DOORBELL_SECRET="<the secret>"; node doorbell.mjs
+
+(bash: `DISCORD_BOT_TOKEN=... WORKER_URL=... DOORBELL_SECRET=... node doorbell.mjs`).
+Wait for `ready as`, post in a test forum, and check the greeting and the
+card arrive within about 20 seconds (`trial-check.mjs` runs from this
+folder in a second shell while the doorbell keeps running). Ctrl+C stops it,
+and the scan takes over. A change to `doorbell.mjs` takes effect only once
+it is stopped and started again.
+
+**On Railway.** In the Railway project: New > GitHub Repo, the repository
+that holds this folder, on the branch the Worker is deployed from. Settings >
+Source > Root Directory `.github/discord-bot/gateway`; Settings > Deploy >
+Custom Start Command `node doorbell.mjs`; Variables `DISCORD_BOT_TOKEN` (the
+bot's token, the same as the Worker's), `WORKER_URL` and `DOORBELL_SECRET`.
+It needs no public domain or port. Set the Worker secret first, then deploy
+the service, read its log for `ready as`, post a test, and stop any PC
+doorbell still running on the same bot.
+
 ## Tests
 
 `npm test` (Node 20+, no installs). Every Discord and GitHub call is faked, so
@@ -1632,8 +1713,9 @@ KitnEssentials) before the real ones. Roughly 45 minutes.
    right-click > Copy ID).
 2. **Discord app.** At discord.com/developers/applications: New Application >
    Bot > Reset Token (keep it). Under Privileged Gateway Intents switch on
-   **Message Content** (the bot reads the post it is pointed at; it never listens
-   to the server). Under Installation set **Install Link** to None first
+   **Message Content** (the bot reads the post it is pointed at; it never reads
+   the server's messages, and the doorbell, when used, hears only that a thread
+   was made, through the GUILDS intent, which is not privileged). Under Installation set **Install Link** to None first
    (Discord will not save the next step while a default install link exists),
    then under Bot switch **Public Bot** off so only you can invite it.
    Note the Application ID and Public Key from General Information.
