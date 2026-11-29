@@ -10,7 +10,7 @@ import {
   parseForums, parseRoleIds, parseTemplates, templateCheck, templateGaps,
   templateNote, parseCustomId, templateLabels, filedCard, cardHead, BY_RIGHT_CLICK,
   parseRepoTags, repoFromTags, plainTags, usableRepoKeys,
-  MOVE_BUTTON, CLIENT_NAMES, TYPE_NAMES,cutUnits, splitTitle, movedTitle, movedBody, BOT_LOGIN,
+  MOVE_BUTTON, CLIENT_NAMES, TYPE_NAMES, cutUnits, splitTitle, movedTitle, movedBody, BOT_LOGIN,
   queueCard, movedTags, webhookName, avatarUrl, isBotCopy,
   ADD_BUTTON, LABELS, hasLabel, eligible, reportComment, ownReports,
 } from './core.js';

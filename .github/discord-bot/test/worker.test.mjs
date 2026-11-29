@@ -95,8 +95,8 @@ test('mod right-click opens a form pre-filled from the post', async () => {
 
 const submit = (over = {}) => ({
   type: 5, member: MOD, guild_id: '1', channel_id: '700', application_id: 'app', token: 'itok',
-  data: { custom_id: 'gh:700:800', components: Object.entries({ repo: 'one', client: 'retail', type: 'bug', module: 'Bags', title: 'Bags overlap after resize', ...over })
-    .map(([custom_id, value]) => ({ type: 18, component: custom_id === 'repo' ? { type: 3, custom_id, values: [value] } : { type: 4, custom_id, value } })) },
+  data: { custom_id: 'gh:700:800', components: Object.entries({ repo: 'one', client: 'Retail', type: 'Bug', module: 'Bags', title: 'Bags overlap after resize', ...over })
+    .map(([custom_id, value]) => ({ type: 18, component: ['repo', 'client', 'type'].includes(custom_id) ? { type: 3, custom_id, values: [value] } : { type: 4, custom_id, value } })) },
 });
 
 test('a bad form value creates nothing and says why', async () => {
@@ -142,7 +142,7 @@ test('a feature filing carries player-report and the plain receipt', async () =>
     ['POST', /api\.github\.com\/repos\/me\/test-one\/issues$/, (b) => { created = b; return { number: 17, html_url: 'https://github.com/me/test-one/issues/17' }; }],
   ])));
   const ctx = ctxFor();
-  await handle(await signed(submit({ type: 'feature' })), env, ctx, { fetch: f, installationToken: async () => 'inst' });
+  await handle(await signed(submit({ type: 'Feature' })), env, ctx, { fetch: f, installationToken: async () => 'inst' });
   await Promise.all(ctx.jobs);
   assert.deepEqual(created.labels, ['from-discord', 'type: feature', 'client: retail', 'player-report']);
   assert.equal(f.find('POST', /\/channels\/700\/messages$/)[0].body.content, "Thanks! This is now tracked as ONE #17. We'll post here when a fix is being tested and when it ships.");
@@ -1575,7 +1575,7 @@ test('Send to GitHub pre-selects the repo from the post\'s repo tag, else the on
     ['GET', /\/channels\/900$/, () => ui],
   ]));
   const ju = await (await handle(await signed({ type: 2, member: MOD, channel_id: '700', data: { name: COMMAND_NAME, target_id: '800' } }), { ...env, REPO_TAGS: '{"Retail UI Bug":"ONE"}' }, ctxFor(), { fetch: fu })).json();
-  // A blank text input carries no value.
+  // A dropdown with nothing pre-selected carries no value.
   const vu = formValues(ju);
   assert.deepEqual([vu.repo, vu.client, vu.type], ['ONE', undefined, undefined]);
   // A mapping to a key REPOS no longer holds is no repo tag: the tag gives
