@@ -295,8 +295,12 @@ function neutralizeProse(text) {
 const lf = (text) => String(text || '').replace(/\r\n?/g, '\n');
 
 // A fence the bot accepts: a line that starts, with no indent, with three or
-// more backticks or tildes, then at most one plain language word. Any other
-// fence-like line is text, its marks escaped, so GitHub opens nothing there.
+// more backticks or tildes, then at most one plain language word
+// (FENCE_OPEN), or three or more backticks and other text with no three
+// backticks in a row, which Discord shows as the block's first line
+// (FENCE_LINE). Any other fence-like line is text, its marks escaped, so
+// GitHub opens nothing there.
+const FENCE_LINE = /^(`{3,})((?:(?!```).)*)$/;
 const FENCE_OPEN = /^(`{3,}|~{3,})[ \t]*([A-Za-z0-9+#.-]*)[ \t]*$/;
 // GitHub reads at most this many backticks of a fence line, so a block that
 // holds a run this long cannot be outrun and stays text.
@@ -312,28 +316,43 @@ export function neutralize(text) {
     prose = [];
   };
   for (let i = 0; i < lines.length; i++) {
-    const open = FENCE_OPEN.exec(lines[i]);
+    const word = FENCE_OPEN.exec(lines[i]);
+    const open = word || FENCE_LINE.exec(lines[i]);
     if (!open) {
       prose.push(lines[i]);
       continue;
     }
-    // The block ends at a line of up to three spaces, then the same mark at
-    // least as long, then only spaces or tabs (CommonMark), or at the end of
-    // the text. Where it ends here only decides how much shows as code: the
-    // fence lines written below leave GitHub no other place to end it.
-    const close = new RegExp('^ {0,3}' + open[1][0] + '{' + open[1].length + ',}[ \\t]*$');
+    // A backtick block ends where Discord ends it, at the next three
+    // backticks (the rest of that line is handled below). A tilde
+    // block ends at a line of up to three spaces, then at least as many
+    // tildes, then only spaces or tabs (CommonMark). Either runs to the end of
+    // the text when nothing ends it. Where it ends here only decides how much
+    // shows as code: the fence lines written below leave GitHub no other
+    // place to end it.
+    const ticks = open[1][0] === '`';
+    const close = ticks ? /```/ : new RegExp('^ {0,3}~{' + open[1].length + ',}[ \\t]*$');
     let end = i + 1;
     while (end < lines.length && !close.test(lines[end])) end++;
-    const body = lines.slice(i + 1, end);
+    const at = ticks && end < lines.length ? lines[end].indexOf('```') : -1;
+    const last = at > 0 && lines[end].slice(0, at).trim() ? [lines[end].slice(0, at)] : [];
+    const body = [...(word ? [] : [open[2].trimEnd()]), ...lines.slice(i + 1, end), ...last];
     const longest = longestRun(body);
     if (longest >= MAX_FENCE) {
       prose.push(...lines.slice(i, end + 1));
     } else {
       flush();
       const fence = '`'.repeat(Math.max(3, longest + 1));
-      out.push([fence + open[2], ...body.map((l) => l.replace(/<!--/g, `<${ZWSP}!--`)), fence].join('\n'));
+      out.push([fence + (word ? word[2] : ''), ...body.map((l) => l.replace(/<!--/g, `<${ZWSP}!--`)), fence].join('\n'));
     }
+    // Without its leading spaces, the rest cannot become indented code. Only
+    // three more backticks there open a block, as in Discord; anything else
+    // is text.
+    const rest = at >= 0 ? lines[end].slice(at + 3).trimStart() : '';
     i = end;
+    if (rest.startsWith('```')) {
+      lines[end] = rest;
+      i = end - 1;
+    } else if (rest) prose.push(rest);
   }
   flush();
   return out.join('\n');

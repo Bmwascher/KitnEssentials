@@ -205,13 +205,24 @@ test('a fenced code block keeps what the player typed, between fence lines the b
     // A tilde fence, and an unclosed one, get backtick fence lines, closed.
     [`~~~\n${inner}\n~~~`, `${fence(3)}\n${inner}\n${fence(3)}`],
     [`${fence(3)}\n${inner}`, `${fence(3)}\n${inner}\n${fence(3)}`],
-    // A closing line indented up to three spaces ends the block; what follows is text.
-    [`${fence(3)}\nx\n  ${fence(4)}\n@y <b>`, `${fence(3)}\nx\n${fence(3)}\n@\u200By &lt;b>`],
-    // A line the bot does not take as the end stays inside, and the bot's fence outruns it.
-    [`${fence(3)}\nx\n\t${fence(3)}\n@y <b>`, `${fence(4)}\nx\n\t${fence(3)}\n@y <b>\n${fence(4)}`],
+    // A backtick block ends at the next three backticks, anywhere on a line, as in Discord;
+    // the rest of that line is text again.
+    [`${fence(3)}\nx\n  ${fence(4)}\n@y <b>`, `${fence(3)}\nx\n${fence(3)}\n\\\`\n@\u200By &lt;b>`],
+    [`${fence(3)}\nerror <!-- x${fence(3)}    @y\nmid\n${fence(3)}\nb\n${fence(3)}`, `${fence(3)}\nerror <\u200B!-- x\n${fence(3)}\n@\u200By\nmid\n${fence(3)}\nb\n${fence(3)}`],
+    [`${fence(3)}\nx\n\t${fence(3)}\n@y`, `${fence(3)}\nx\n${fence(3)}\n@\u200By`],
+    // Only three more backticks there open a block, as in Discord; tildes stay text.
+    [`${fence(3)}\nx ${fence(3)} ~~~ Notes\nmid`, `${fence(3)}\nx \n${fence(3)}\n\\~\\~\\~ Notes\nmid`],
+    [`${fence(3)}\nx${fence(6)}\nmid\n${fence(3)}`, `${fence(3)}\nx\n${fence(3)}\n${fence(3)}\nmid\n${fence(3)}`],
+    // A tilde block ends only at a line of tildes; a backtick line inside stays, and the bot's fence outruns it.
+    [`~~~\nx\n${fence(3)}\n@y <b>\n~~~`, `${fence(4)}\nx\n${fence(3)}\n@y <b>\n${fence(4)}`],
     // Windows and old Mac line endings are line endings.
     [`${fence(3)}\r\nx\r\n${fence(3)}\r\n@y <b>`, `${fence(3)}\nx\n${fence(3)}\n@\u200By &lt;b>`],
     [`${fence(3)}\rx\r${fence(3)}\r@y`, `${fence(3)}\nx\n${fence(3)}\n@\u200By`],
+    // Text on the fence line other than one language word is the block's first line, as Discord shows it.
+    [`${fence(3, 'Version: 1.2')}\na\n${fence(3)}\nmid\n${fence(3)}\nb\n${fence(3)}`, `${fence(3)}\nVersion: 1.2\na\n${fence(3)}\nmid\n${fence(3)}\nb\n${fence(3)}`],
+    [`${fence(3, "in function `Foo'")}\na\n${fence(3)}\nmid`, `${fence(3)}\nin function \`Foo'\na\n${fence(3)}\nmid`],
+    [`${fence(3, '  x = 1  ')}\ny\n${fence(3)}`, `${fence(3)}\n  x = 1\ny\n${fence(3)}`],
+    [`${fence(3, 'lua <!-- title')}\n<b>`, `${fence(3)}\nlua <\u200B!-- title\n<b>\n${fence(3)}`],
   ]) assert.equal(C.neutralize(text), want, text);
 });
 
@@ -221,7 +232,9 @@ test('a fence-like line the bot does not accept is text, with its marks escaped'
     ['  ```\n<b>\n  ```', `${esc('  ```')}\n&lt;b>\n${esc('  ```')}`],
     ['- ```\n<b>', `${esc('- ```')}\n&lt;b>`],
     ['> ~~~\n> <b>', `> ${esc('~~~')}\n> &lt;b>`],
-    ['```lua title\n<b>', `${esc('```lua title')}\n&lt;b>`],
+    ['~~~ Steps ~~~\n<b>', `${esc('~~~')} Steps ${esc('~~~')}\n&lt;b>`],
+    // A backtick after the marks makes it inline code, never a fence.
+    ['```a``` <b>', `${esc('```a```')} &lt;b>`],
     // GitHub reads at most 255 backticks of a fence line, so a block holding a run that long stays text.
     [`~~~\n${fence(255)}\n~~~\n<b>`, `${esc('~~~')}\n${esc(fence(255))}\n${esc('~~~')}\n&lt;b>`],
   ]) assert.equal(C.neutralize(text), want, text);
