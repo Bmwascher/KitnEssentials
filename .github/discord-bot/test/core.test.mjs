@@ -99,6 +99,7 @@ test('body: a post with a code block is quoted whole, unsorted, with no fold', (
     assert.ok(body.startsWith('## What happens\n\n> What happened:\n'), body);
     assert.match(body, /\n\n## Where\n\nRetail · \[Discord post\]/, content);
     assert.doesNotMatch(body, /<details>|## Expected/, content);
+    for (const l of content.split('\n').filter((x) => !/^(```|~~~)/.test(x))) assert.ok(body.includes(`\n> ${l}\n`), l);
   }
 });
 
