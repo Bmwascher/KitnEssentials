@@ -2608,7 +2608,6 @@ async function runAdd(w, interaction = addSubmit(), envOver = {}) {
   const told = (w.f.find('PATCH', /\/webhooks\//).at(-1) || { body: {} }).body.content;
   return { r, out, told, kv };
 }
-const ASK = ' If you can, open Report a Problem in game and paste its text here.';
 const ADDED = "This is the same problem as ONE #12: https://discord.com/channels/1/700. We've added your report and will ping you there with updates.";
 const commentPosts = (f) => f.find('POST', /issues\/12\/comments$/);
 const released = (f) => f.find('DELETE', /discord-lock-701$/).length;
