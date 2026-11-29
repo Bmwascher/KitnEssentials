@@ -476,8 +476,9 @@ function sectionOf(field, type) {
   if (/expect/i.test(field)) return 'Expected';
   if (/step|reproduc|happen again/i.test(field)) return 'How it was found';
   if (/version|updated|client|area|module|addon/i.test(field)) return 'Where';
-  return type === 'Feature' ? 'What a player notices' : 'What happens';
+  return firstHeading(type);
 }
+const firstHeading = (type) => (type === 'Feature' ? 'What a player notices' : 'What happens');
 const SECTION_ORDER = ['What happens', 'What a player notices', 'Expected', 'How it was found', 'Why', 'Where'];
 
 // `reporter` and `sender` are { name, username, id }, any part missing;
@@ -494,7 +495,7 @@ export function buildBody({ content, reporter, sender, threadUrl, attachments, t
     sections.get(name).push(name === 'Where' ? `${c.field}: ${c.answer.replace(/\n/g, ' ')}` : c.answer);
   }
   const answered = [...sections.keys()].some((k) => k !== 'Where');
-  if (!answered) sections.set(type === 'Feature' ? 'What a player notices' : 'What happens', [content]);
+  if (!answered) sections.set(firstHeading(type), [content]);
   const lines = [];
   for (const name of SECTION_ORDER.filter((k) => sections.has(k))) {
     lines.push(`## ${name}`, '', quote(sections.get(name).join(name === 'Where' ? '\n' : '\n\n')), '');
@@ -1044,7 +1045,8 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Not an answer: a hint in ( ), inside any * marks (a bold label's hint
 // copied as it is), a bare list number, or code-block marks (a template
 // pasted with its ``` lines).
-const isHint = (s) => /^\**\s*\(.*\)\s*\**$/.test(s) || /^\d+\.\s*$/.test(s) || /^`+\w*$/.test(s);
+const isParenHint = (s) => /^\**\s*\(.*\)\s*\**$/.test(s);
+const isHint = (s) => isParenHint(s) || /^\d+\.\s*$/.test(s) || /^`+\w*$/.test(s);
 
 // Advisory check of a post against its template: for each field, "present"
 // (labeled and answered), "missing" (labeled, left empty) or "unsure" (no
@@ -1068,12 +1070,16 @@ export function templateCheck(content, fields, attachments = 0) {
     if (at < 0) return { field, state: 'unsure' };
     const rest = [lines[at].trim().replace(labels[k], '').trim()];
     for (let i = at + 1; i < lines.length; i++) {
-      const l = lines[i].trim();
-      if (labels.some((re) => re.test(l))) break;
-      rest.push(l);
+      if (labels.some((re) => re.test(lines[i].trim()))) break;
+      rest.push(lines[i]);
     }
-    const answer = rest.filter((l) => l && !isHint(l));
-    return answer.length ? { field, state: 'present', answer: answer.join('\n') } : { field, state: 'missing' };
+    if (!rest.some((l) => l.trim() && !isHint(l.trim()))) return { field, state: 'missing' };
+    // The answer as typed, code marks and blank lines kept; hints and the
+    // blank lines around it dropped.
+    const kept = rest.filter((l) => !isParenHint(l.trim()));
+    while (kept.length && !kept[0].trim()) kept.shift();
+    while (kept.length && !kept[kept.length - 1].trim()) kept.pop();
+    return { field, state: 'present', answer: kept.join('\n') };
   });
 }
 

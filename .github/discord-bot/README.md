@@ -359,13 +359,14 @@ The issue opens with the post's template answers under the issue forms'
 headings: a bug's *What happens*, *Expected* and *How it was found*, a
 feature's *What a player notices* and *Why*, then *Where*, which keeps each
 version or area answer with its label, then the client, a link to the
-Discord post and the attachment count. A field goes under a heading by words in its label (why or matters;
-expect; step, reproduce or happen again; version, updated, client, area,
-module or addon; screenshot fields are left to the attachment count; any
-other field is the first heading). The template check follows when a field
-is missing or unsure, then the whole post, folded under "Original post".
-A post with no template answers is quoted whole under the first heading,
-with no fold. A small table comes last: the reporter and the moderator who
+Discord post and the attachment count. A field goes under a heading by
+words in its label (why or matters; expect; step, reproduce or happen again;
+version, updated, client, area, module or addon; screenshot fields are left
+to the attachment count; any other field is the first heading). An answer
+keeps its code blocks and blank lines as typed. The template check follows
+when a field is missing or unsure, then the whole post, folded under
+"Original post". A post with no answer outside *Where* is quoted whole under
+the first heading, with no fold. A small table comes last: the reporter and the moderator who
 filed it, each as their server name linked to their Discord profile, with
 their username (a webhook's post shows its name alone), and a link to the
 post. The issue keeps those names, usernames and Discord ids as they were at filing; a
@@ -821,8 +822,8 @@ when you deploy this version, or change `LOCK_REPO`:
 ## Templates
 
 When the form is sent, the bot checks the post against its template's fields.
-The issue lists the fields that are missing or unsure ("every field present"
-when none are), and the moderator's reply names the same gaps (nothing when
+The issue lists the fields that are missing or unsure (no line when none
+are), and the moderator's reply names the same gaps (nothing when
 there are none); the player is never told.
 
 The fields come from, in order:

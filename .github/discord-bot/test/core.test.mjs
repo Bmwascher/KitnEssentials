@@ -93,6 +93,19 @@ test('body: a feature\'s answers go under the Feature form headings', () => {
   ].join('\n'));
 });
 
+test('body: an answer keeps its code block as written', () => {
+  const content = 'What happened:\nGot this error:\n```lua\nlocal x = nil\n\nx.y = 1\n```\nScreenshots: none';
+  const body = C.buildBody({ ...KIRA, content, threadId: '2', type: 'Bug', check: C.templateCheck(content, ['What happened', 'Screenshots']) });
+  assert.ok(body.startsWith('## What happens\n\n> Got this error:\n> ```lua\n> local x = nil\n> \n> x.y = 1\n> ```\n\n## Where'), body);
+});
+
+test('body: a post that answers only Where fields is quoted whole under the first heading, beside its Where answers', () => {
+  const content = 'AES Version: 5.0\nit broke';
+  const body = C.buildBody({ ...KIRA, content, threadId: '2', type: 'Bug', check: C.templateCheck(content, ['AES Version']) });
+  assert.ok(body.startsWith('## What happens\n\n> AES Version: 5.0\n> it broke\n\n## Where\n\n> AES Version: 5.0 it broke\n\n'), body);
+  assert.doesNotMatch(body, /<details>/);
+});
+
 test('body: a post with no template answers keeps its whole quote under the first heading, with no fold', () => {
   const body = C.buildBody({ ...KIRA, content: 'line one\nline two', attachments: [{}],
     threadId: '2', messageId: '800', type: 'Bug', templateLine: 'Area unsure', check: C.templateCheck('line one\nline two', ['Area']) });
