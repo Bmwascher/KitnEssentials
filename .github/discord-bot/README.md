@@ -1294,9 +1294,10 @@ Accepted on purpose; each line says how you would notice it.
 - A note written before this version (`Told the player: ...`) that was never
   marked stays listed as possibly unsent until a person marks it; the bot
   never resends or drops it.
-- Only a code block whose fence line starts a line, with no backtick after
-  its marks, keeps its characters; the bot writes its fence lines. Text there
-  other than one plain language word becomes the block's first line. An
+- Only a code block whose fence line starts a line keeps its characters; the
+  bot writes its fence lines. After three backticks, text other than one plain
+  language word becomes the block's first line (a backtick there makes the
+  line text); after tildes, only one plain language word may follow. An
   indented fence, or one in a list or quote, shows as plain text, and so does
   inline code: its backticks show, and a `*` or a backslash inside can rarely
   be read as formatting. A diagram word such as `mermaid` is kept, so GitHub

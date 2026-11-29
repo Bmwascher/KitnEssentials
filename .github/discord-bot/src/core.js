@@ -295,11 +295,11 @@ function neutralizeProse(text) {
 const lf = (text) => String(text || '').replace(/\r\n?/g, '\n');
 
 // A fence the bot accepts: a line that starts, with no indent, with three or
-// more backticks or tildes and has no backtick after them. Other text than
-// one plain language word (FENCE_OPEN) is the block's first line, as Discord
-// shows it. Any other fence-like line is text, its marks escaped, so GitHub
-// opens nothing there.
-const FENCE_LINE = /^(`{3,}|~{3,})([^`]*)$/;
+// more backticks or tildes, then at most one plain language word
+// (FENCE_OPEN), or three or more backticks and other text with no backtick,
+// which Discord shows as the block's first line (FENCE_LINE). Any other
+// fence-like line is text, its marks escaped, so GitHub opens nothing there.
+const FENCE_LINE = /^(`{3,})([^`]*)$/;
 const FENCE_OPEN = /^(`{3,}|~{3,})[ \t]*([A-Za-z0-9+#.-]*)[ \t]*$/;
 // GitHub reads at most this many backticks of a fence line, so a block that
 // holds a run this long cannot be outrun and stays text.
@@ -315,7 +315,7 @@ export function neutralize(text) {
     prose = [];
   };
   for (let i = 0; i < lines.length; i++) {
-    const open = FENCE_LINE.exec(lines[i]);
+    const open = FENCE_OPEN.exec(lines[i]) || FENCE_LINE.exec(lines[i]);
     if (!open) {
       prose.push(lines[i]);
       continue;
