@@ -86,6 +86,11 @@ test('mod right-click opens a form pre-filled from the post', async () => {
   assert.equal(j.data.custom_id, 'gh:700:800');
   // Two repos and no repo tag: none is pre-selected, so staff must pick.
   assert.deepEqual(formValues(j), { repo: undefined, client: 'Retail', type: 'Bug', module: undefined, title: 'Bags overlap after resize' });
+  const pick = (id) => j.data.components.find((c) => c.component.custom_id === id);
+  for (const [id, label, options] of [['client', 'Client', ['Retail', 'Forever', 'All']], ['type', 'Type', ['Bug', 'Feature']]]) {
+    const c = pick(id);
+    assert.deepEqual([c.label, c.component.type, c.component.options.map((o) => o.value)], [label, 3, options], `${id}: a dropdown`);
+  }
 });
 
 const submit = (over = {}) => ({

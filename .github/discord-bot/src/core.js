@@ -136,6 +136,7 @@ export const FORUM_TYPE = 15;
 const CLIENTS = { retail: 'Retail', forever: 'Forever', all: 'All' };
 export const CLIENT_NAMES = Object.values(CLIENTS);
 const TYPES = { bug: 'Bug', feature: 'Feature', feedback: 'Feature', request: 'Feature' };
+export const TYPE_NAMES = ['Bug', 'Feature'];
 const own = (obj, k) => (Object.prototype.hasOwnProperty.call(obj, k) ? obj[k] : null);
 
 // REPOS is required config: {"KE":"owner/repo", ...}. A missing or broken value

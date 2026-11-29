@@ -10,7 +10,7 @@ import {
   parseForums, parseRoleIds, parseTemplates, templateCheck, templateGaps,
   templateNote, parseCustomId, templateLabels, filedCard, cardHead, BY_RIGHT_CLICK,
   parseRepoTags, repoFromTags, plainTags, usableRepoKeys,
-  MOVE_BUTTON, CLIENT_NAMES, cutUnits, splitTitle, movedTitle, movedBody, BOT_LOGIN,
+  MOVE_BUTTON, CLIENT_NAMES, TYPE_NAMES,cutUnits, splitTitle, movedTitle, movedBody, BOT_LOGIN,
   queueCard, movedTags, webhookName, avatarUrl, isBotCopy,
   ADD_BUTTON, LABELS, hasLabel, eligible, reportComment, ownReports,
 } from './core.js';
@@ -313,8 +313,8 @@ async function openForm(interaction, env, deps, { threadId, messageId, greetingI
       title: 'Send to GitHub',
       components: [
         select('repo', 'Repo', keys.map((k) => [k, k]), repoChoice(keys, cfg, tagNames)),
-        input('client', 'Client (Retail, Forever or All)', guess.client || '', { max: 10 }),
-        input('type', 'Type (Bug or Feature)', guess.type || '', { max: 10 }),
+        select('client', 'Client', CLIENT_NAMES.map((c) => [c, c]), guess.client),
+        select('type', 'Type', TYPE_NAMES.map((t) => [t, t]), guess.type),
         input('module', 'Module (e.g. Bags, Damage Meter, Installer)', '', { max: 40 }),
         input('title', 'Issue title', cleanPostTitle(ch.name), { max: 100 }),
       ],
