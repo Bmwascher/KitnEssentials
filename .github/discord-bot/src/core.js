@@ -136,6 +136,7 @@ export const FORUM_TYPE = 15;
 const CLIENTS = { retail: 'Retail', forever: 'Forever', all: 'All' };
 export const CLIENT_NAMES = Object.values(CLIENTS);
 const TYPES = { bug: 'Bug', feature: 'Feature', feedback: 'Feature', request: 'Feature' };
+export const TYPE_NAMES = [...new Set(Object.values(TYPES))];
 const own = (obj, k) => (Object.prototype.hasOwnProperty.call(obj, k) ? obj[k] : null);
 
 // REPOS is required config: {"KE":"owner/repo", ...}. A missing or broken value
@@ -734,10 +735,8 @@ export function isRelease(name, pattern) {
   return pattern.test(name) && !PRERELEASE.test(name);
 }
 
-const REPORT_ASK = ' If you can, open Report a Problem in game and paste its text here.';
-
 export const MESSAGES = {
-  tracked: (key, n, type) => `Thanks! This is now tracked as ${key} #${n}. We'll post here when a fix is being tested and when it ships.${type === 'Bug' ? REPORT_ASK : ''}`,
+  tracked: (key, n) => `Thanks! This is now tracked as ${key} #${n}. We'll post here when a fix is being tested and when it ships.`,
   inProgress: () => "**In progress.** A fix for this is being worked on and tested. We'll post here when it's done.",
   fixed: () => "**Fixed!** The fix will be in the next update. We'll post here when that update is out.",
   shipped: (repoFullName, tag) => `**Out now in ${repoDisplay(repoFullName, tag)}.** Update your addons, and let us know here if you still see the problem.`,
@@ -921,11 +920,16 @@ export function discordText(s) {
   return noLinks(oneLine(s).replace(/[\\*_~|>`<[\]]/g, '\\$&'));
 }
 
+// A username as code, beside a mention: Discord shows a mention of someone
+// who left the server as an unknown user.
+const usernameTag = (username) => `(\`${oneLine(username).replace(/`/g, '')}\`)`;
+
 // A staff member in the bot's own messages: their mention, which shows their
-// server name and pings no one (each message's allowed_mentions), or a name
-// an older filing record saved, as text.
-export const staffRef = (user) => `<@${user.id}>`;
-export const shownStaff = (by) => (/^<@\d+>$/.test(String(by)) ? by : discordText(by));
+// server name and pings no one (each message's allowed_mentions), and their
+// username; or what an older filing record saved: a bare mention, or a name
+// as text.
+export const staffRef = (user) => `<@${user.id}> ${usernameTag(user.username)}`;
+export const shownStaff = (by) => (/^<@\d+>( \(`[^`\n]*`\))?$/.test(String(by)) ? by : discordText(by));
 
 // The message flag that shows no link previews: a card stays text whatever a
 // name holds.
@@ -951,7 +955,7 @@ export const BY_RIGHT_CLICK = 'a moderator can open the post and right-click a m
 // way to file it by hand. `moved` names who moved the post here.
 export function queueCard({ guildId, forumId, postId, author, client, type, starterGone = false, moved = null }) {
   const who = author && (/^\d+$/.test(String(author.id ?? '')) ? `<@${author.id}>` : discordText(author.name));
-  const by = author ? `by ${who}${author.username ? ` (\`${oneLine(author.username).replace(/`/g, '')}\`)` : ''}` : '';
+  const by = author ? `by ${who}${author.username ? ` ${usernameTag(author.username)}` : ''}` : '';
   const second = [by, type, client].filter(Boolean).join(' · ');
   const lines = [cardHead(forumId, postId), second,
     starterGone ? `Its first message was deleted: ${BY_RIGHT_CLICK}` : '', moved ? `Moved by ${shownStaff(moved)}` : ''].filter(Boolean);

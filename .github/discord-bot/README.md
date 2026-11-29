@@ -14,8 +14,9 @@ moderator) presses the button, checks a short form, and the bot files the
 issue in the repo the form names. The bot then replies to the filed message
 with "tracked as KE #17", which pings its author, tags the post **Triaged**
 when it shows no status yet, renames the post to the issue's title (see The
-issue), and changes the card to "Filed as KE #17 by @moderator" (a mention
-that pings no one). Moderators can still right-click any post or message > **Apps > Send
+issue), and changes the card to "Filed as KE #17 by @moderator (`username`)"
+(a mention that pings no one; the username still reads when they leave the
+server). Moderators can still right-click any post or message > **Apps > Send
 to GitHub** for the same form; the reply then goes to that message, and the
 post's card is marked filed too. A greeting from an earlier version that still
 shows its own button keeps working; once the reply exists, the bot deletes it,
@@ -24,9 +25,7 @@ button, and moderators can right-click > **Apps > Move post**, to move a post
 to another player forum (see Moving a post). Its **Add to issue** button (an
 approved role or a moderator) and the right-click **Apps > Add to issue**
 (moderators) add a repeat report to an issue the bot already filed, in place
-of a second issue (see Adding a repeat report). For a bug, "now tracked" also
-asks the player to paste the text of the addon's in-game Report a Problem
-window in the post; the bot does not copy it to GitHub.
+of a second issue (see Adding a repeat report).
 
 The greeting and the card go out in the same scan: new posts are greeted
 first, then cards still owed by older posts go out, then the new posts'
@@ -535,13 +534,13 @@ after; one someone deletes is made again at the next move. The player sees:
   its issue's new title while renaming is on), its first message's text and
   files, under their server name and avatar with Discord's APP badge. Only
   the first message is copied, not the conversation;
-- the bot's message in it, "Moved here from <old post> by @mover. First
+- the bot's message in it, "Moved here from <old post> by @mover (`username`). First
   posted by @player.", which pings them;
-- the old post: "This post moved to <new post> (moved by @mover).", then
+- the old post: "This post moved to <new post> (moved by @mover (`username`)).", then
   locked and archived. It stays readable.
 
 The new post gets no greeting. The old post's queue card is edited to show
-the new post, with its buttons and "Moved by @mover" (a filed post's shows
+the new post, with its buttons and "Moved by @mover (`username`)" (a filed post's shows
 "Filed as KEY #n" instead); a post with no card
 yet, or whose card Discord will not edit, gets a new card for the new post.
 

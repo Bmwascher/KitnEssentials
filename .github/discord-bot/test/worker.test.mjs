@@ -86,18 +86,26 @@ test('mod right-click opens a form pre-filled from the post', async () => {
   assert.equal(j.data.custom_id, 'gh:700:800');
   // Two repos and no repo tag: none is pre-selected, so staff must pick.
   assert.deepEqual(formValues(j), { repo: undefined, client: 'Retail', type: 'Bug', module: undefined, title: 'Bags overlap after resize' });
+  const pick = (id) => j.data.components.find((c) => c.component.custom_id === id);
+  for (const [id, label, options] of [['client', 'Client', ['Retail', 'Forever', 'All']], ['type', 'Type', ['Bug', 'Feature']]]) {
+    const c = pick(id);
+    assert.deepEqual([c.label, c.component.type, c.component.options.map((o) => o.value)], [label, 3, options], `${id}: a dropdown`);
+  }
 });
 
 const submit = (over = {}) => ({
   type: 5, member: MOD, guild_id: '1', channel_id: '700', application_id: 'app', token: 'itok',
-  data: { custom_id: 'gh:700:800', components: Object.entries({ repo: 'one', client: 'retail', type: 'bug', module: 'Bags', title: 'Bags overlap after resize', ...over })
-    .map(([custom_id, value]) => ({ type: 18, component: custom_id === 'repo' ? { type: 3, custom_id, values: [value] } : { type: 4, custom_id, value } })) },
+  data: { custom_id: 'gh:700:800', components: Object.entries({ repo: 'one', client: 'Retail', type: 'Bug', module: 'Bags', title: 'Bags overlap after resize', ...over })
+    .map(([custom_id, value]) => ({ type: 18, component: ['repo', 'client', 'type'].includes(custom_id) ? { type: 3, custom_id, values: [value] } : { type: 4, custom_id, value } })) },
 });
 
 test('a bad form value creates nothing and says why', async () => {
   const f = fakeFetch([]);
   const ctx = ctxFor();
-  const r = await handle(await signed(submit({ client: 'classic', repo: 'kitn' })), env, ctx, { fetch: f });
+  // A form opened before the dropdowns still sends Client as typed text.
+  const req = submit({ client: 'classic', repo: 'kitn' });
+  req.data.components = req.data.components.map((c) => (c.component.custom_id === 'client' ? { type: 18, component: { type: 4, custom_id: 'client', value: 'classic' } } : c));
+  const r = await handle(await signed(req), env, ctx, { fetch: f });
   const j = await r.json();
   assert.match(j.data.content, /Nothing was created\. The repo chosen is no longer in REPOS: pick it again\. Client must be/);
   assert.equal(ctx.jobs.length, 0);
@@ -125,19 +133,19 @@ test('submitting files the issue, tags the post Triaged and tells the player', a
 
   assert.deepEqual(f.find('PATCH', /\/channels\/700$/)[0].body, { applied_tags: ['t-retail', 't-bug', 's-tri'] });
   const msg = f.find('POST', /\/channels\/700\/messages$/)[0].body;
-  assert.equal(msg.content, "Thanks! This is now tracked as ONE #17. We'll post here when a fix is being tested and when it ships. If you can, open Report a Problem in game and paste its text here.");
+  assert.equal(msg.content, "Thanks! This is now tracked as ONE #17. We'll post here when a fix is being tested and when it ships.");
   assert.deepEqual(msg.message_reference, { message_id: '800', fail_if_not_exists: false });
   assert.deepEqual(msg.allowed_mentions, { parse: [], users: [], replied_user: true });
   assert.match(f.find('PATCH', /\/webhooks\/app\/itok/)[0].body.content, /Created ONE #17/);
 });
 
-test('a feature filing carries player-report and the plain receipt', async () => {
+test('a feature filing carries player-report and the same receipt as a bug', async () => {
   let created;
   const f = fakeFetch(discordRoutes(githubRoutes([], [
     ['POST', /api\.github\.com\/repos\/me\/test-one\/issues$/, (b) => { created = b; return { number: 17, html_url: 'https://github.com/me/test-one/issues/17' }; }],
   ])));
   const ctx = ctxFor();
-  await handle(await signed(submit({ type: 'feature' })), env, ctx, { fetch: f, installationToken: async () => 'inst' });
+  await handle(await signed(submit({ type: 'Feature' })), env, ctx, { fetch: f, installationToken: async () => 'inst' });
   await Promise.all(ctx.jobs);
   assert.deepEqual(created.labels, ['from-discord', 'type: feature', 'client: retail', 'player-report']);
   assert.equal(f.find('POST', /\/channels\/700\/messages$/)[0].body.content, "Thanks! This is now tracked as ONE #17. We'll post here when a fix is being tested and when it ships.");
@@ -500,12 +508,12 @@ test('a create that answered late is found again: the player gets the reply, the
   assert.equal(res.created, 17);
   // The template result goes with a late create too.
   assert.equal(base.find('PATCH', /\/webhooks\//)[0].body.content, 'Created ONE #17: u/17 (GitHub answered late; the post\'s status tag comes from the issue\'s first workflow run) Template: Addon version unsure, UI version unsure, Updated with the game closed unsure, What happened unsure, What you expected unsure, How to make it happen again unsure.');
-  assert.deepEqual(JSON.parse(kv.m.get('issue:700')), { repo: 'me/test-one', number: 17, key: 'ONE', by: '<@5>' }, 'the filing is recorded');
+  assert.deepEqual(JSON.parse(kv.m.get('issue:700')), { repo: 'me/test-one', number: 17, key: 'ONE', by: '<@5> (`moddy`)' }, 'the filing is recorded');
   const [receipt, ...more] = base.find('POST', /\/channels\/700\/messages$/);
   assert.deepEqual(more, [], 'one receipt');
-  assert.equal(receipt.body.content, MESSAGES.tracked('ONE', 17, 'Bug'), 'the player is told');
+  assert.equal(receipt.body.content, MESSAGES.tracked('ONE', 17), 'the player is told');
   assert.deepEqual(receipt.body.message_reference, { message_id: '800', fail_if_not_exists: false });
-  assert.equal(base.find('PATCH', /\/channels\/556\/messages\/96$/)[0].body.content, '~~**New post in <#900>:** <#700>~~\n**Filed as ONE #17** by <@5>', 'the card is marked filed, its first line the post\'s mention');
+  assert.equal(base.find('PATCH', /\/channels\/556\/messages\/96$/)[0].body.content, '~~**New post in <#900>:** <#700>~~\n**Filed as ONE #17** by <@5> (`moddy`)', 'the card is marked filed, its first line the post\'s mention');
   const pos = (method, re) => at(base, method, re);
   const marked = pos('PATCH', /\/channels\/556\/messages\/96$/);
   assert.ok(pos('PATCH', /\/webhooks\//) < marked && pos('POST', /\/channels\/700\/messages$/) < marked, 'the card last');
@@ -795,8 +803,8 @@ test('a press check that cannot finish asks for another press', async () => {
 
 test('filing replies to the filed message with a ping, leaves the greeting alone, records the filing and marks the card last', async () => {
   for (const [why, req, messageId, by] of [
-    ['from the queue card', { ...submit(), member: HELPER, channel_id: '556', data: { ...submit().data, custom_id: 'gh:700:700:0:96' } }, '700', '<@8>'],
-    ['by right-click on a later message, the card from the record', submit(), '800', '<@5>'],
+    ['from the queue card', { ...submit(), member: HELPER, channel_id: '556', data: { ...submit().data, custom_id: 'gh:700:700:0:96' } }, '700', '<@8> (`helper`)'],
+    ['by right-click on a later message, the card from the record', submit(), '800', '<@5> (`moddy`)'],
   ]) {
     const kv = fakeKv({ 'thread:700': JSON.stringify({ greeting: '951', buttonless: true, card: '96' }) });
     const f = fakeFetch(discordRoutes(githubRoutes([], [
@@ -810,7 +818,7 @@ test('filing replies to the filed message with a ping, leaves the greeting alone
     assert.deepEqual(res, { created: 17, notes: [] }, why);
     const [sent, ...more] = f.find('POST', /\/channels\/700\/messages$/);
     assert.deepEqual(more, [], why);
-    assert.equal(sent.body.content, MESSAGES.tracked('ONE', 17, 'Bug'), why);
+    assert.equal(sent.body.content, MESSAGES.tracked('ONE', 17), why);
     assert.deepEqual(sent.body.message_reference, { message_id: messageId, fail_if_not_exists: false }, why);
     assert.deepEqual(sent.body.allowed_mentions, { parse: [], users: [], replied_user: true }, why);
     assert.equal(f.calls.filter((c) => /\/messages\/951$/.test(c.url)).length, 0, `${why}: the greeting is left alone`);
@@ -833,17 +841,17 @@ test('an old button greeting is retired once the reply exists, and becomes the n
     ['the delete and the strip are refused', WITH_BUTTON, [['DELETE', /\/messages\/950$/, refusal], ['PATCH', /\/messages\/950$/, refusal]], 1, { components: [] }, [/^the old button was not removed: .*403/]],
     ['an earlier receipt shows no button: left alone', RECEIPT, [], 0, null, []],
     ['the reply is refused: the greeting becomes the note', WITH_BUTTON, [['POST', /\/channels\/700\/messages$/, refusal]], 0,
-      { content: MESSAGES.tracked('ONE', 17, 'Bug'), components: [], allowed_mentions: { parse: [] } }, []],
+      { content: MESSAGES.tracked('ONE', 17), components: [], allowed_mentions: { parse: [] } }, []],
     // The reply may exist: a second receipt would repeat it.
     ['the reply has an unknown outcome: nothing is edited', WITH_BUTTON, [['POST', /\/channels\/700\/messages$/, () => new Response('{}', { status: 500 })]], 0,
       null, [/^note in the post may not have been sent: .*500/]],
     // An edit whose answer was lost may have made the greeting the note.
     ['the reply is refused and the edit has an unknown outcome', WITH_BUTTON, [['POST', /\/channels\/700\/messages$/, refusal], ['PATCH', /\/messages\/950$/, () => new Response('{}', { status: 500 })]], 0,
-      { content: MESSAGES.tracked('ONE', 17, 'Bug'), components: [], allowed_mentions: { parse: [] } }, [/^note in the post may not have been sent: .*500/]],
+      { content: MESSAGES.tracked('ONE', 17), components: [], allowed_mentions: { parse: [] } }, [/^note in the post may not have been sent: .*500/]],
     ['the reply fails with a 500 whose answer quotes " -> 403 ": nothing is edited', WITH_BUTTON, [['POST', /\/channels\/700\/messages$/, () => new Response('upstream said -> 403 x', { status: 500 })]], 0,
       null, [/^note in the post may not have been sent: .*500/]],
     ['the reply is refused and the edit fails with a 500 whose answer quotes " -> 403 "', WITH_BUTTON, [['POST', /\/channels\/700\/messages$/, refusal], ['PATCH', /\/messages\/950$/, () => new Response('upstream said -> 403 x', { status: 500 })]], 0,
-      { content: MESSAGES.tracked('ONE', 17, 'Bug'), components: [], allowed_mentions: { parse: [] } }, [/^note in the post may not have been sent: .*500/]],
+      { content: MESSAGES.tracked('ONE', 17), components: [], allowed_mentions: { parse: [] } }, [/^note in the post may not have been sent: .*500/]],
   ]) {
     const kv = fakeKv({ 'thread:700': JSON.stringify({ greeting: '950' }) });
     const f = fakeFetch(discordRoutes(githubRoutes([], [
@@ -1046,7 +1054,7 @@ test('one post, one issue: the saved record, then every configured repo, is chec
   const elsewhere = legacy('me/test-two', 9);
   const brokenKv = { get: async () => { throw new Error('KV down'); }, put: async () => {} };
   const silentKv = { get: () => new Promise(() => {}), put: async () => {} };
-  const made = { repo: 'me/test-one', number: 17, key: 'ONE', by: '<@5>' };
+  const made = { repo: 'me/test-one', number: 17, key: 'ONE', by: '<@5> (`moddy`)' };
   const movedTo = { repo: 'me/test-three', number: 31, key: 'me/test-three', by: null };
   const way = 'If it is gone, a bot admin can clear this post\'s filing record \\(the KV key issue:700, or the "issue" field of thread:700 for a post filed before this version\\), and the post can then be sent again\\.$';
   // `two` and `one` answer the configured repos' issue lists; `saved` is the
@@ -1570,7 +1578,6 @@ test('Send to GitHub pre-selects the repo from the post\'s repo tag, else the on
     ['GET', /\/channels\/900$/, () => ui],
   ]));
   const ju = await (await handle(await signed({ type: 2, member: MOD, channel_id: '700', data: { name: COMMAND_NAME, target_id: '800' } }), { ...env, REPO_TAGS: '{"Retail UI Bug":"ONE"}' }, ctxFor(), { fetch: fu })).json();
-  // A blank text input carries no value.
   const vu = formValues(ju);
   assert.deepEqual([vu.repo, vu.client, vu.type], ['ONE', undefined, undefined]);
   // A mapping to a key REPOS no longer holds is no repo tag: the tag gives
@@ -1873,14 +1880,14 @@ test('an unfiled post moves: a webhook copy in the new forum, both records, the 
   assert.deepEqual(JSON.parse(kv.m.get('movedfrom:990')), { from: '700', reporter: { name: 'Patty', id: '42', username: 'pat', avatar: 'https://cdn.discordapp.com/avatars/42/abc.png' }, card: '96' });
   assert.deepEqual(JSON.parse(kv.m.get('movedto:700')), { to: '990' });
   const here = f.find('POST', /\/channels\/990\/messages$/)[0].body;
-  assert.equal(here.content, 'Moved here from https://discord.com/channels/1/700 by <@8>. First posted by <@42>.');
+  assert.equal(here.content, 'Moved here from https://discord.com/channels/1/700 by <@8> (`helper`). First posted by <@42>.');
   assert.deepEqual(here.allowed_mentions, { parse: [], users: ['42'] });
   const note = f.find('POST', /\/channels\/700\/messages$/)[0].body;
-  assert.equal(note.content, 'This post moved to https://discord.com/channels/1/990 (moved by <@8>).');
+  assert.equal(note.content, 'This post moved to https://discord.com/channels/1/990 (moved by <@8> (`helper`)).');
   assert.deepEqual(note.allowed_mentions, { parse: [], users: [] }, 'the mover\'s mention pings no one');
   assert.deepEqual(f.find('PATCH', /\/channels\/700$/)[0].body, { locked: true, archived: true });
   const card = f.find('PATCH', /\/channels\/556\/messages\/96$/)[0].body;
-  assert.equal(card.content, '**New post in <#901>:** <#990>\nby <@42> (`pat`) · Feature · Retail\nMoved by <@8>');
+  assert.equal(card.content, '**New post in <#901>:** <#990>\nby <@42> (`pat`) · Feature · Retail\nMoved by <@8> (`helper`)');
   assert.deepEqual(card.components[0].components.map((b) => b.custom_id || b.url), ['send:990', 'add:990', 'move:990', 'https://discord.com/channels/1/990']);
   assert.equal(told, MOVED);
 });
@@ -1962,7 +1969,7 @@ test('files over 20 MiB, past the 24 MiB left, or that fail to download stay beh
   assert.deepEqual(sent.files, ['a.png', 'c.png']);
   assert.equal(sent.payload.content, `${'x'.repeat(1999)}…`);
   assert.equal(w.f.find('POST', /\/channels\/990\/messages$/)[0].body.content,
-    'Moved here from https://discord.com/channels/1/700 by <@8>. First posted by <@42>. 3 file(s) could not be copied (too large, or not downloaded); they are on the original post. The first message was too long to copy whole; the full text is on the original post.');
+    'Moved here from https://discord.com/channels/1/700 by <@8> (`helper`). First posted by <@42>. 3 file(s) could not be copied (too large, or not downloaded); they are on the original post. The first message was too long to copy whole; the full text is on the original post.');
   const empty = moveWorld((s) => { s.first.content = ''; s.first.attachments = [{ filename: 'big.zip', size: 21 * MiB, url: 'https://cdn.example/big' }]; });
   await runMove(empty);
   assert.equal(empty.f.find('POST', /\?wait=true$/)[0].body.payload.content, '(The first message had nothing the bot can copy.)');
@@ -2248,7 +2255,7 @@ test('a filed post moves keeping its repo: the issue, its record, its card and i
   assert.equal(card.content, '~~**New post in <#901>:** <#990>~~\n**Filed as ONE #40** by <@5>');
   assert.deepEqual(card.components[0].components.map((b) => b.custom_id || b.url), ['move:990', 'https://discord.com/channels/1/990']);
   assert.equal(f.find('POST', /\/channels\/990\/messages$/)[0].body.content,
-    'Moved here from https://discord.com/channels/1/700 by <@5>. First posted by <@42>. Tracked as ONE #40.');
+    'Moved here from https://discord.com/channels/1/700 by <@5> (`moddy`). First posted by <@42>. Tracked as ONE #40.');
 });
 
 test('a filed post moved to another repo transfers its issue first, and everything after follows the new repo and number', async () => {
@@ -2675,7 +2682,7 @@ test('an add comments once on the issue, then closes the post, tells the player 
     assert.ok(posts[0].body.body.startsWith('Report 4 of this problem: [the Discord post](https://discord.com/channels/1/701), from '), why);
     assert.ok(posts[0].body.body.endsWith(`\n\n<!-- discord-report: 701 player: ${want.player} -->`), why);
     assert.equal(w.f.calls.filter((c) => /issues\/12/.test(c.url) && c.method !== 'GET' && !/comments$/.test(c.url)).length, 0, `${why}: no other write to the issue`);
-    assert.deepEqual(JSON.parse(kv.m.get('issue:701')), { repo: 'me/test-one', number: 12, key: 'ONE', by: '<@5>', added: true }, why);
+    assert.deepEqual(JSON.parse(kv.m.get('issue:701')), { repo: 'me/test-one', number: 12, key: 'ONE', by: '<@5> (`moddy`)', added: true }, why);
     assert.deepEqual(w.f.find('PATCH', /\/channels\/701$/)[0].body.applied_tags, ['t-retail', 't-bug', 's-closed'], why);
     const sent = w.f.find('POST', /\/channels\/701\/messages$/)[0].body;
     assert.equal(sent.content, want.text, why);
@@ -2684,7 +2691,7 @@ test('an add comments once on the issue, then closes the post, tells the player 
     assert.equal(told, 'Added to ONE #12 as report 4: https://github.com/me/test-one/issues/12', why);
     const card = w.f.find('PATCH', new RegExp(`/channels/556/messages/${want.card}$`));
     assert.equal(card.length, 1, `${why}: the card`);
-    assert.match(card[0].body.content, /\n\*\*Added to ONE #12\*\* by <@5>$/, why);
+    assert.match(card[0].body.content, /\n\*\*Added to ONE #12\*\* by <@5> \(`moddy`\)$/, why);
     const order = w.f.calls.map((c) => (/comments$/.test(c.url) && c.method === 'POST' ? 'comment' : c.url === 'kv:issue:701' ? 'record' : /\/channels\/701$/.test(c.url) && c.method === 'PATCH' ? 'tag'
       : /\/channels\/701\/messages$/.test(c.url) ? 'reply' : /webhooks/.test(c.url) ? 'moderator' : /discord-lock-701$/.test(c.url) ? 'release' : /\/channels\/556\//.test(c.url) ? 'card' : null)).filter(Boolean);
     assert.deepEqual(order, ['comment', 'record', 'tag', 'reply', 'moderator', 'release', 'card'], why);
