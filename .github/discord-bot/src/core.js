@@ -481,7 +481,7 @@ function sectionOf(field, type) {
     : /expect/i.test(field) ? 'Expected'
       : /step|reproduc|happen again/i.test(field) ? 'How it was found'
         : /version|updated|client|area|module|addon/i.test(field) ? 'Where' : null;
-  return (HEADINGS[type] || HEADINGS.Bug).includes(name) ? name : firstHeading(type);
+  return HEADINGS[type].includes(name) ? name : firstHeading(type);
 }
 const SECTION_ORDER = ['What happens', 'What a player notices', 'Expected', 'How it was found', 'Why', 'Where'];
 

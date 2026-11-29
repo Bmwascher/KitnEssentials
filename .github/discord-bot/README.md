@@ -368,14 +368,13 @@ outside *Where* keeps its blank lines as typed. The template check follows
 when a field is missing or unsure, then the whole post, folded under
 "Original post". A post with no answer outside *Where*, or with any code
 block (a block's lines can look like labels), is quoted whole under the
-first heading, with no fold. A small table comes last: the
-reporter and the moderator who filed it, each as their server name linked
-to their Discord profile, with their username (a webhook's post shows its
-name alone). The issue keeps those names, usernames and Discord ids as they
-were at filing; a maintainer removes them by editing the issue. Two hidden
-lines after the table name the filed message and the post; leave them in
-place. They stand
-together where the bot wrote them: at the end, unless a maintainer added a
+first heading, with no fold. A small table comes last: the reporter and
+the moderator who filed it, each as their server name linked to their
+Discord profile, with their username (a webhook's post shows its name
+alone). The issue keeps those names, usernames and Discord ids as they were
+at filing; a maintainer removes them by editing the issue. Two hidden lines
+after the table name the filed message and the post; leave them in place.
+They stand together where the bot wrote them: at the end, unless a maintainer added a
 note below them, which then follows them. An issue filed from a moved post's
 copy has three: the first marks the copy, so status messages @mention the
 reporter (see Moving a post). Each move of a filed post adds a visible line

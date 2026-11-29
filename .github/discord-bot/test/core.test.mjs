@@ -108,7 +108,7 @@ test('body: a template label that opens a code block cannot carry text past the 
   assert.match(body, /^Template check \(advisory\): \\`\\`\\` @​maintainer &lt;b> missing$/m);
 });
 
-test('body: a template pasted in its code block leaves no empty code block or list number', () => {
+test('templateCheck: a code fence and a bare list number are not part of the answer', () => {
   const content = '```\nWhat happened:\nit broke\n1.\n```';
   assert.equal(C.templateCheck(content, ['What happened'])[0].answer, 'it broke');
 });
