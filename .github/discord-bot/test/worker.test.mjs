@@ -102,7 +102,10 @@ const submit = (over = {}) => ({
 test('a bad form value creates nothing and says why', async () => {
   const f = fakeFetch([]);
   const ctx = ctxFor();
-  const r = await handle(await signed(submit({ client: 'classic', repo: 'kitn' })), env, ctx, { fetch: f });
+  // A form opened before the dropdowns still sends Client as typed text.
+  const req = submit({ client: 'classic', repo: 'kitn' });
+  req.data.components = req.data.components.map((c) => (c.component.custom_id === 'client' ? { type: 18, component: { type: 4, custom_id: 'client', value: 'classic' } } : c));
+  const r = await handle(await signed(req), env, ctx, { fetch: f });
   const j = await r.json();
   assert.match(j.data.content, /Nothing was created\. The repo chosen is no longer in REPOS: pick it again\. Client must be/);
   assert.equal(ctx.jobs.length, 0);
@@ -1575,7 +1578,6 @@ test('Send to GitHub pre-selects the repo from the post\'s repo tag, else the on
     ['GET', /\/channels\/900$/, () => ui],
   ]));
   const ju = await (await handle(await signed({ type: 2, member: MOD, channel_id: '700', data: { name: COMMAND_NAME, target_id: '800' } }), { ...env, REPO_TAGS: '{"Retail UI Bug":"ONE"}' }, ctxFor(), { fetch: fu })).json();
-  // A dropdown with nothing pre-selected carries no value.
   const vu = formValues(ju);
   assert.deepEqual([vu.repo, vu.client, vu.type], ['ONE', undefined, undefined]);
   // A mapping to a key REPOS no longer holds is no repo tag: the tag gives

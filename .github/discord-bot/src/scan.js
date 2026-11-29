@@ -30,8 +30,8 @@
 //                 passes, the greeting's and the card's together};
 //                 one from before the filing record may hold "issue"
 //   issue:<id>   the Worker's record once the post is filed: {"repo",
-//                 "number", "key", "by": the filer's mention, or an older
-//                 version's name}
+//                 "number", "key", "by": the filer's mention and username,
+//                 or an older version's bare mention or name}
 //   movedfrom:<id>  the Worker's record of a post a move made: {"from": the
 //                 old post's id, "reporter": {"name", "id", "username",
 //                 "avatar"}, "card": the old post's queue card id}; the
