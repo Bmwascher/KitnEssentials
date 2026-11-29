@@ -12,7 +12,7 @@ named as plain text, and a poster who has left the server shows as
 "@unknown-user" beside their username. Someone with an approved role (or a
 moderator) presses the button, checks a short form, and the bot files the
 issue in the repo the form names. The bot then replies to the filed message
-with "tracked as KE #17", which pings its author, tags the post **Triaged**
+with "tracked as KE #17", which pings its author, tags the post **Tracked**
 when it shows no status yet, renames the post to the issue's title (see The
 issue), and changes the card to "Filed as KE #17 by @moderator (`username`)"
 (a mention that pings no one; the username still reads when they leave the
@@ -58,7 +58,7 @@ it along:
 
 | The issue | Forum tag | Message in the post (once, when the tag changes) |
 | --- | --- | --- |
-| Filed | Triaged | "Thanks! This is now tracked as KE #17..." |
+| Filed | Tracked | "Thanks! This is now tracked as KE #17..." |
 | Open, with a non-draft PR that will close it, from someone with a repo role | In progress | "**In progress.** A fix for this is being worked on and tested..." |
 | Closed by a commit or a merged PR in this repo | Fixed, next update | "**Fixed!** The fix will be in the next update..." |
 | A release tag holds that commit | Shipped | "**Out now in SomeAddon v5.0.120.** Update your addons..." (post stays open) |
@@ -99,7 +99,7 @@ version goes out in that note's own words. The issue's first workflow
 run, about a minute after filing, sets the status GitHub calls for when the
 bot could not.
 
-A PR that closes or goes back to draft puts the post back to Triaged, quietly.
+A PR that closes or goes back to draft puts the post back to Tracked, quietly.
 The In progress message is said once while the issue stays open, however many PRs come
 and go.
 
@@ -152,7 +152,7 @@ unconfirmed message and an Accepted tag out of step on a post that is not
 archived included (and, with `SWEEP_MODE=fix`, repairs the labels and tags:
 a status repair sets the Accepted tag in its own write, and a post whose
 only gap is Accepted is repaired only when it is not archived and shows
-Triaged alone). The sweep never messages
+Tracked alone). The sweep never messages
 anyone. To clear a listed message (sent by hand, or not needed), open the
 comment the sweep line links to and add `<!-- discord-sent -->` (or
 `<!-- discord-dropped -->`) at its end.
@@ -304,8 +304,8 @@ below).
   set up for."; neither sees the setup line. While the Worker can read its
   settings, a press on a post already filed still answers "Already tracked"
   first.
-- **Filing** into a forum without the `Triaged` tag still files the issue.
-  When the bot tries to set `Triaged` on a post with no status and cannot,
+- **Filing** into a forum without the `Tracked` tag still files the issue.
+  When the bot tries to set `Tracked` on a post with no status and cannot,
   the moderator's reply includes "tag not set" with the reason, among its
   other notes. The setup checks name a missing status tag of every forum
   every day.
@@ -859,7 +859,7 @@ the post's status removes it.
   `status` job runs for it. The post's next status change adds or removes
   Accepted in the same write, as GitHub stood when that run read the issue:
   a label changed after that read waits like any other. On a post that is
-  not archived and shows Triaged and no other status tag, a sweep with
+  not archived and shows Tracked and no other status tag, a sweep with
   `SWEEP_MODE=fix` also does it, so within about six hours; in report mode
   the sweep only lists it. A post showing any other status waits for its
   next status change, and the sweep lists it meanwhile. An archived post
@@ -893,7 +893,7 @@ and client labels.
 Setup:
 
 1. Make a staff-only forum in the same server as the player forums, with the
-   tags `Triaged`, `In progress`, `Fixed`, `Shipped`, `Done`, `Won't fix`,
+   tags `Tracked`, `In progress`, `Fixed`, `Shipped`, `Done`, `Won't fix`,
    `Duplicate` and `Accepted`. The bot treats any tag with one of these
    names, in any letter case, as its own, so give staff tags other names.
    "Require people to select tags when posting" may be on.
@@ -913,7 +913,7 @@ Setup:
    read a repository variable, so it cannot check this.
 
 **Tags.** The bot owns those eight tags; every other tag is staff's. The
-status tag follows the issue: Triaged, In progress (a member's PR will close
+status tag follows the issue: Tracked, In progress (a member's PR will close
 it), Fixed (closed by a commit or a merged PR), Shipped (a release holds the
 fix), Done (closed by hand), Won't fix (closed as not planned) and Duplicate.
 An open issue with the `accepted` label also shows Accepted; a label change
@@ -1313,13 +1313,13 @@ Accepted on purpose; each line says how you would notice it.
   moment between the bot's last read of its tags and its write can be lost,
   and one someone removes in that moment can come back. The bot reads the
   tags again just before each write, so that moment is one request long.
-- The status workflow never drops a tag of yours to show Triaged: a post with
+- The status workflow never drops a tag of yours to show Tracked: a post with
   no status and five other tags shows no status until a slot is free or a
   status with news arrives (that one takes the fifth slot, as filing does),
   and the sweep lists it meanwhile.
-- The Worker sets Triaged only on a post with no status. If the issue's first
+- The Worker sets Tracked only on a post with no status. If the issue's first
   workflow runs set a status in the moment between the Worker's read and its
-  write (one request long), the post can show Triaged until the issue's next
+  write (one request long), the post can show Tracked until the issue's next
   event or a fix-mode sweep.
 - An issue filed before this version is told without a ping when its post's
   first message is not the reporter's.
@@ -1432,7 +1432,7 @@ Accepted on purpose; each line says how you would notice it.
   last read of its tags and its write can be lost, and one removed in that
   moment can come back, as on a post. That moment is one request long.
 - When GitHub drops a waiting checklist job for a newer one, the thread jumps
-  to the newest state: you see its status tag skip a step (Triaged straight
+  to the newest state: you see its status tag skip a step (Tracked straight
   to Done, say). Nothing is lost.
 - A closed issue filed before this version gets no checklist thread and is
   not listed; a reopen or an `accepted` label change opens one.
@@ -1447,7 +1447,7 @@ Accepted on purpose; each line says how you would notice it.
   it in.
 - Adding or removing the `accepted` label changes nothing at once. The post
   gets the change at its next status change, or at a fix-mode sweep while it
-  is not archived and shows Triaged alone. The same holds for a post whose
+  is not archived and shows Tracked alone. The same holds for a post whose
   status run read the issue just before the label changed, for two status
   runs on one issue that cross (the older can write Accepted back), and for
   a slot freed after a status change. A post showing another status, or two
@@ -1459,10 +1459,10 @@ Accepted on purpose; each line says how you would notice it.
   fix-mode status repair removes it when the post's status is out of step
   too, as after a put-back (below); otherwise remove it by hand.
 - A status change that lands while a fix-mode sweep writes Accepted on a
-  Triaged post (from Discord serving the sweep's last read of the post to its
-  write taking effect) is put back to Triaged, with the Accepted tag as the
+  Tracked post (from Discord serving the sweep's last read of the post to its
+  write taking effect) is put back to Tracked, with the Accepted tag as the
   sweep wrote it, even on an issue that was just closed. The player still
-  gets that change's message once. The post shows Triaged until the next run
+  gets that change's message once. The post shows Tracked until the next run
   that settles its status (an `accepted` label change runs none) or the next
   fix-mode sweep.
 - If a status run was part-way through when such a change was put back, it
@@ -1476,14 +1476,14 @@ Accepted on purpose; each line says how you would notice it.
   the post shows Closed.
 - If an issue is closed while a fix-mode sweep writes Accepted on its post,
   and the forum has no tag for that close or the close's own tag write fails
-  or is refused, the post can show Triaged and Accepted on the closed issue.
+  or is refused, the post can show Tracked and Accepted on the closed issue.
   The sweep lists it with the owed close message; fixing the cause (adding
   the tag, or nothing for a passing failure) and re-running that run sends
   the message and removes Accepted. Once that run can no longer be re-run,
   the sweep stops holding the post. If the close's tag exists by then, a
   fix-mode sweep moves the post and removes Accepted without the message,
   and the sweep's line says to send it by hand if it is still needed. The
-  post keeps Triaged and Accepted while the close's tag is still missing:
+  post keeps Tracked and Accepted while the close's tag is still missing:
   the sweep lists it and skips the move until the tag is added.
 - If an issue is reopened and closed again while another bot run (a fix-mode
   sweep or a PR run) is opening its checklist thread for the reopen, the
@@ -1612,7 +1612,7 @@ KitnEssentials) before the real ones. Roughly 45 minutes.
 
 1. **Test forums.** On the test server, make the forum channels you will use
    (for example one for Retail bugs, one for Forever bugs, one for
-   suggestions), each with the five status tags spelled exactly: `Triaged`,
+   suggestions), each with the five status tags spelled exactly: `Tracked`,
    `In progress`, `Fixed, next update`, `Shipped`, `Closed`, an `Accepted`
    tag and an `Answered` tag. Make a staff-only queue channel. Copy each
    forum's and the channel's id and the server's id (Developer Mode on,
@@ -1721,15 +1721,15 @@ line, can make fix mode do more or less than the summary suggests.
 Fix mode turns on, for every bot issue: quiet status repairs, which also
 reopen an out-of-step archived post and set its Accepted tag; release
 labels; missing ship records; dropping notes whose message no longer holds;
-the Accepted repair on posts that are not archived and show Triaged alone;
+the Accepted repair on posts that are not archived and show Tracked alone;
 and, with `CHECKLIST_FORUM_ID` set, the staff checklist threads' tag and
 archive repairs, which can retag, archive or reopen a thread and update its
 record.
 It also makes five known limits possible (Known limits): a status tag
 shown without its message; a message the player may get twice; and, from
-the Accepted repair, a status change put back to Triaged, one later
+the Accepted repair, a status change put back to Tracked, one later
 message lost when a status run was part-way through such a put-back, and a
-closed issue's post left showing Triaged and Accepted.
+closed issue's post left showing Tracked and Accepted.
 Each repo's copy has its own variable and its own soak.
 
 The workflow checks out the repository's default branch, and scheduled runs

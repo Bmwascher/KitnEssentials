@@ -72,19 +72,19 @@ test('a PR from an outside author, or a draft, leaves the post where it is', asy
     w.issue(17);
     w.prs.set(5, { state: 'OPEN', closes: [17], ...over });
     await prEvent(w, 5);
-    assert.equal(w.tagOf('717'), 'Triaged', JSON.stringify(over));
+    assert.equal(w.tagOf('717'), 'Tracked', JSON.stringify(over));
     assert.deepEqual(w.said('717'), [], JSON.stringify(over));
   }
 });
 
-test('a PR closed without merging puts the post back to Triaged, quietly', async () => {
+test('a PR closed without merging puts the post back to Tracked, quietly', async () => {
   const w = world();
   w.issue(17);
   w.prs.set(5, { author_association: 'MEMBER', state: 'OPEN', closes: [17] });
   await prEvent(w, 5);
   w.prs.get(5).state = 'CLOSED';
   await prEvent(w, 5, 'closed');
-  assert.equal(w.tagOf('717'), 'Triaged');
+  assert.equal(w.tagOf('717'), 'Tracked');
   assert.equal(w.said('717').length, 1);
 });
 
@@ -218,7 +218,7 @@ test('closing as not planned or duplicate tells the player', async () => {
   }
 });
 
-test('a reopened issue drops its release label and goes back to Triaged', async () => {
+test('a reopened issue drops its release label and goes back to Tracked', async () => {
   const w = world();
   w.issue(17);
   w.close(17, 'completed', 'aaaaaaa1');
@@ -228,7 +228,7 @@ test('a reopened issue drops its release label and goes back to Triaged', async 
   Object.assign(w.issues.get(17), { state: 'open', state_reason: 'reopened' });
   await go(w, 'issues', { action: 'reopened', issue: { number: 17 } });
   assert.deepEqual(labels(w, 17), []);
-  assert.equal(w.tagOf('717'), 'Triaged');
+  assert.equal(w.tagOf('717'), 'Tracked');
   assert.equal(w.said('717').length, 1, 'reopening tells no one');
 });
 
@@ -419,8 +419,8 @@ test('the sweep in report mode lists what is wrong and changes nothing', async (
   const out = [];
   await run({ eventName: 'schedule', payload: { schedule: '17 9 * * *' }, env: { ...env, SWEEP_MODE: 'report', GITHUB_REPOSITORY: 'me/one' }, fetchImpl: w.fetch, log: (s) => out.push(s) });
   assert.deepEqual(labels(w, 17), []);
-  assert.equal(w.tagOf('717'), 'Triaged');
-  assert.ok(out.some((s) => /#17: labels \(none\) -> pending-release; post Triaged -> Fixed, next update/.test(s)), out.join('\n'));
+  assert.equal(w.tagOf('717'), 'Tracked');
+  assert.ok(out.some((s) => /#17: labels \(none\) -> pending-release; post Tracked -> Fixed, next update/.test(s)), out.join('\n'));
 });
 
 test('the sweep in fix mode repairs labels and posts without telling anyone', async () => {
@@ -568,7 +568,7 @@ test('a forum missing a status tag does not repeat the message on every sync', a
   await assert.rejects(prEvent(w, 5), /forum 900 has no "In progress" tag: add it, spelled as the README lists it/);
   await assert.rejects(prEvent(w, 5, 'reopened'), /forum 900 has no "In progress" tag/);
   assert.deepEqual(w.said('717'), []);
-  assert.equal(w.tagOf('717'), 'Triaged');
+  assert.equal(w.tagOf('717'), 'Tracked');
 });
 
 // ---- Recovery ------------------------------------------------------------------
@@ -617,7 +617,7 @@ test('the sweep reports a post with no status tag, and a missing ship record, in
   await run({ eventName: 'schedule', payload: {}, env: { ...env, GITHUB_REPOSITORY: 'me/one', GITHUB_STEP_SUMMARY: summary }, fetchImpl: w.fetch, log: quiet });
   const text = readFileSync(summary, 'utf8');
   assert.match(text, /2 of 3 issue\(s\) out of step/);
-  assert.match(text, /#17: post \(no status\) -> Triaged/);
+  assert.match(text, /#17: post \(no status\) -> Tracked/);
   assert.match(text, /#18: ship record missing \(v5\.0\.1 holds the fix\); post Fixed, next update -> Shipped/);
   assert.equal(w.issues.get(18).comments.length, 0, 'report mode writes nothing');
   assert.equal(w.find('GET', /compare\/ccccccc3/).length, 1, 'a pending fix is checked against the newest release only');
@@ -663,7 +663,7 @@ test('a PR that closes an issue in another repo leaves this repo\'s issue of tha
   w.issue(17);
   w.prs.set(5, { author_association: 'MEMBER', state: 'OPEN', closes: [{ number: 17, repository: { nameWithOwner: 'me/other' } }] });
   await prEvent(w, 5);
-  assert.equal(w.tagOf('717'), 'Triaged');
+  assert.equal(w.tagOf('717'), 'Tracked');
   assert.deepEqual(w.said('717'), []);
 });
 
@@ -925,19 +925,19 @@ test('a message stopped by a setup problem stays owed: the sweep leaves the post
       restore = dropTag(w, 'Fixed, next update');
       await assert.rejects(closeRun(w, RUN), /forum 900 has no "Fixed, next update" tag/);
     }
-    assert.equal(w.tagOf('717'), 'Triaged', problem);
+    assert.equal(w.tagOf('717'), 'Tracked', problem);
     assert.deepEqual(w.said('717'), [], problem);
     assert.match(fixedNotes(w)[0].body, /^Notification attempted: \*\*Fixed!\*\*/, problem);
 
     restore();
     // A sweep right after the failure leaves the post too.
     await sweepFix(w, []);
-    assert.equal(w.tagOf('717'), 'Triaged', `${problem}: an immediate sweep leaves the post`);
+    assert.equal(w.tagOf('717'), 'Tracked', `${problem}: an immediate sweep leaves the post`);
     w.clock += 60 * 60 * 1000;
     const out = [];
     await sweepFix(w, out);
     assert.match(out.join('\n'), /#17: .*owed message "\*\*Fixed!\*\*.*re-run https:\/\/github\.com\/me\/one\/actions\/runs\/555/, problem);
-    assert.equal(w.tagOf('717'), 'Triaged', `${problem}: the sweep leaves the post`);
+    assert.equal(w.tagOf('717'), 'Tracked', `${problem}: the sweep leaves the post`);
     assert.deepEqual(labels(w, 17), ['pending-release'], problem);
 
     await closeRun(w, RUN);
@@ -1050,7 +1050,7 @@ test('an old Told the player status note lists as possibly unsent, and is never 
     assert.match(out.join('\n'), /message "This is fixed!" may not have been sent \(https:[^;]*$/m, `reopened: ${reopened}`);
     assert.doesNotMatch(out.join('\n'), /owed message/);
     assert.equal(note.body, legacy, `reopened: ${reopened}: the note is left as it is`);
-    assert.equal(w.tagOf('717'), reopened ? 'Triaged' : 'Fixed, next update', 'the fix-mode sweep repairs the post');
+    assert.equal(w.tagOf('717'), reopened ? 'Tracked' : 'Fixed, next update', 'the fix-mode sweep repairs the post');
     assert.deepEqual(w.said('717'), []);
   }
 });
@@ -1083,7 +1083,7 @@ test('a note under ten minutes old is neither listed nor dropped, and its post i
     await sweepFix(w, out);
     assert.doesNotMatch(out.join('\n'), /\*\*Fixed!\*\*/, why);
     assert.match(fixedNotes(w)[0].body, /^Notification attempted: /, `${why}: the note is left for its run`);
-    assert.equal(w.tagOf('717'), 'Triaged', `${why}: the post is left as it is`);
+    assert.equal(w.tagOf('717'), 'Tracked', `${why}: the post is left as it is`);
     assert.deepEqual(w.said('717'), [], why);
   }
 });
@@ -1410,11 +1410,11 @@ test('the issue\'s opened run sets the status GitHub calls for on a post that sh
   w.issue(17);
   w.threads.get('717').applied_tags = ['t-retail'];
   await go(w, 'issues', { action: 'opened', issue: { number: 17 } });
-  assert.equal(w.tagOf('717'), 'Triaged');
+  assert.equal(w.tagOf('717'), 'Tracked');
   assert.deepEqual(w.said('717'), []);
 });
 
-test('an opened run never drops a staff tag to show Triaged', async () => {
+test('an opened run never drops a staff tag to show Tracked', async () => {
   const w = world();
   w.issue(17);
   // A late create left the post with no status and five tags of its own.
@@ -1423,7 +1423,7 @@ test('an opened run never drops a staff tag to show Triaged', async () => {
   const out = [];
   await run({ eventName: 'issues', payload: { repository, action: 'opened', issue: { number: 17 } }, env, fetchImpl: w.fetch, log: (s) => out.push(s) });
   assert.deepEqual(tagsOf(w, '717'), five);
-  assert.match(out.join('\n'), /#17: no free tag slot for "Triaged"/);
+  assert.match(out.join('\n'), /#17: no free tag slot for "Tracked"/);
 });
 
 test('an opened run that starts after a fix PR opened tells In progress itself, and the PR\'s own run adds nothing', async () => {
@@ -1458,7 +1458,7 @@ test('SS1: an opened event from a transfer is skipped by the status job and the 
   w.issue(17);
   w.threads.get('717').applied_tags = ['t-retail'];
   await go(w, 'issues', { action: 'opened', issue: { number: 17 } });
-  assert.equal(w.tagOf('717'), 'Triaged', 'an opened event with no transfer runs as before');
+  assert.equal(w.tagOf('717'), 'Tracked', 'an opened event with no transfer runs as before');
 });
 
 // ---- The Accepted tag on the player's post -----------------------------------------
@@ -1484,8 +1484,8 @@ test('AT5: a status move places or removes Accepted in its own write, and Accept
     const before = w.find('PATCH', /channels\/717$/).length;
     await reopen(w);
     assert.equal(w.find('PATCH', /channels\/717$/).length - before, 1, 'the reopen writes once');
-    assert.deepEqual(tagNames(w, '717'), ['Retail', 'Bug', 'Triaged', 'Accepted'], 'and places Accepted in that write');
-    assert.equal(w.tagOf('717'), 'Triaged', 'the status reader passes over Accepted');
+    assert.deepEqual(tagNames(w, '717'), ['Retail', 'Bug', 'Tracked', 'Accepted'], 'and places Accepted in that write');
+    assert.equal(w.tagOf('717'), 'Tracked', 'the status reader passes over Accepted');
     assert.equal(w.said('717').length, 1, 'only the close spoke');
   }
   {
@@ -1509,7 +1509,7 @@ test('AT5: a status move places or removes Accepted in its own write, and Accept
     const w = world();
     withLabel(w, 17);
     await go(w, 'issues', { action: 'opened', issue: { number: 17 } });
-    assert.deepEqual(w.find('PATCH', /channels\/717$/), [], 'Triaged already shows: no write, so Accepted waits for the sweep');
+    assert.deepEqual(w.find('PATCH', /channels\/717$/), [], 'Tracked already shows: no write, so Accepted waits for the sweep');
   }
 });
 
@@ -1530,12 +1530,12 @@ test('AT7: the sweep lists each Accepted gap on an active post, and none on an a
     w.threads.get('717').applied_tags = ['t-retail', 's-prog'];
   };
   for (const [why, setup, line] of [
-    ['missing on a Triaged post', (w) => withLabel(w, 17), /^#17: post Accepted missing -> shown$/],
-    ['shown on a Triaged post with the label off', (w) => { w.issue(17); w.threads.get('717').applied_tags = ['t-retail', 't-acc', 's-tri']; },
+    ['missing on a Tracked post', (w) => withLabel(w, 17), /^#17: post Accepted missing -> shown$/],
+    ['shown on a Tracked post with the label off', (w) => { w.issue(17); w.threads.get('717').applied_tags = ['t-retail', 't-acc', 's-tri']; },
       /^#17: post Accepted shown -> removed$/],
     ['missing on an In progress post', (w) => { withLabel(w, 17); inProgress(w); },
       /^#17: post Accepted missing -> shown \(waits for the post's next status change\)$/],
-    ['missing on a post showing Triaged beside Closed', (w) => { withLabel(w, 17); w.threads.get('717').applied_tags = ['t-retail', 's-tri', 's-closed']; },
+    ['missing on a post showing Tracked beside Closed', (w) => { withLabel(w, 17); w.threads.get('717').applied_tags = ['t-retail', 's-tri', 's-closed']; },
       /^#17: post Accepted missing -> shown \(waits for the post's next status change\)$/],
     ['no free slot', (w) => { withLabel(w, 17); w.threads.get('717').applied_tags = ['t-retail', 't-bug', 't-forever', 't-staff', 's-tri']; },
       /^#17: no free tag slot for Accepted on the post$/],
@@ -1597,7 +1597,7 @@ test('AT7: the sweep lists each Accepted gap on an active post, and none on an a
   }
 });
 
-test('AT8: a fix-mode sweep repairs Accepted only on a post showing Triaged alone, and an Accepted line alone moves no status', async () => {
+test('AT8: a fix-mode sweep repairs Accepted only on a post showing Tracked alone, and an Accepted line alone moves no status', async () => {
   // Runs `fn` at the `at`-th read of the help forum: the sweep's read is the
   // first, the repair's two reads the second and third.
   const atForumRead = (w, at, fn) => {
@@ -1605,9 +1605,9 @@ test('AT8: a fix-mode sweep repairs Accepted only on a post showing Triaged alon
     w.hooks.push(['GET', /discord\.com\/api\/v10\/channels\/900$/, async () => { if (++k === at) await fn(); }]);
   };
   for (const [why, setup, patches, line] of [
-    ['a Triaged post gets Accepted', (w) => withLabel(w, 17),
+    ['a Tracked post gets Accepted', (w) => withLabel(w, 17),
       [{ applied_tags: ['t-retail', 't-bug', 's-tri', 't-acc'] }], /^#17: post Accepted missing -> shown$/],
-    ['the label off on an open Triaged issue: removed', (w) => { w.issue(17); w.threads.get('717').applied_tags = ['t-retail', 't-acc', 's-tri']; },
+    ['the label off on an open Tracked issue: removed', (w) => { w.issue(17); w.threads.get('717').applied_tags = ['t-retail', 't-acc', 's-tri']; },
       [{ applied_tags: ['t-retail', 's-tri'] }], /^#17: post Accepted shown -> removed$/],
     ['an In progress post with only an Accepted gap: listed, not written',
       (w) => { withLabel(w, 17); w.prs.set(5, { author_association: 'MEMBER', state: 'OPEN', closes: [17] }); w.threads.get('717').applied_tags = ['t-retail', 's-prog']; },
@@ -1618,7 +1618,7 @@ test('AT8: a fix-mode sweep repairs Accepted only on a post showing Triaged alon
     ['a closed issue\'s stale Accepted: listed, left', (w) => { w.issue(17); w.close(17, 'completed'); w.threads.get('717').applied_tags = ['t-retail', 't-acc', 's-closed']; },
       [], /^#17: post Accepted shown -> removed \(waits for the post's next status change\)$/],
     ['a status line beside it: the status move places Accepted, and the repair adds nothing', (w) => { withLabel(w, 17); w.threads.get('717').applied_tags = ['t-retail', 't-bug']; },
-      [{ applied_tags: ['t-retail', 't-bug', 's-tri', 't-acc'] }], /^#17: post \(no status\) -> Triaged; post Accepted missing -> shown \(waits/],
+      [{ applied_tags: ['t-retail', 't-bug', 's-tri', 't-acc'] }], /^#17: post \(no status\) -> Tracked; post Accepted missing -> shown \(waits/],
     ['a staff tag added between the repair\'s reads stays', (w) => { withLabel(w, 17); atForumRead(w, 2, () => w.threads.get('717').applied_tags.push('t-staff')); },
       [{ applied_tags: ['t-retail', 't-bug', 's-tri', 't-staff', 't-acc'] }], /^#17: post Accepted missing -> shown$/],
     ['a status change between the repair\'s reads: no write', (w) => { withLabel(w, 17); atForumRead(w, 2, () => { w.threads.get('717').applied_tags = ['t-retail', 't-bug', 's-prog']; }); },
@@ -1638,7 +1638,7 @@ test('AT8: a fix-mode sweep repairs Accepted only on a post showing Triaged alon
   }
   {
     // A PR is opened after the sweep read the post. The Accepted repair finds
-    // GitHub no longer wants Triaged and writes nothing, so the PR's own run
+    // GitHub no longer wants Tracked and writes nothing, so the PR's own run
     // moves the post and tells it. A quiet status move here would leave that
     // run nothing to tell.
     const w = world();
@@ -1658,7 +1658,7 @@ test('AT8: a fix-mode sweep repairs Accepted only on a post showing Triaged alon
   }
 });
 
-test('AT9: a status move landing inside the repair\'s write is put back to Triaged alone, and an In progress post is never written', async () => {
+test('AT9: a status move landing inside the repair\'s write is put back to Tracked alone, and an In progress post is never written', async () => {
   const words = (w) => w.said('717').map((m) => /^\*\*([^*]+)\*\*/.exec(m)[1]);
   const confirmed = (w, word) => w.issues.get(17).comments.filter((c) => c.body.startsWith(`Delivery confirmed: **${word}**`)).length;
   // Closes the issue by hand inside the first post write made while armed,
@@ -1674,7 +1674,7 @@ test('AT9: a status move landing inside the repair\'s write is put back to Triag
     return hook;
   };
   {
-    // The repair writes a Triaged post, and a close lands inside that write.
+    // The repair writes a Tracked post, and a close lands inside that write.
     const w = world();
     withLabel(w, 17);
     w.threads.get('717').archived = false;
@@ -1682,7 +1682,7 @@ test('AT9: a status move landing inside the repair\'s write is put back to Triag
     await sweepRun(w, 'fix');
     hook.armed = false;
     assert.ok(hook.fired, 'the repair wrote');
-    assert.deepEqual(tagNames(w, '717'), ['Retail', 'Bug', 'Triaged', 'Accepted'], 'the close is put back to Triaged, with Accepted as the repair wrote it');
+    assert.deepEqual(tagNames(w, '717'), ['Retail', 'Bug', 'Tracked', 'Accepted'], 'the close is put back to Tracked, with Accepted as the repair wrote it');
     await reopen(w);
     await closeByHand(w);
     assert.deepEqual(words(w), ['Closed.', 'Closed.'], 'each close told once; the reopen says nothing');
@@ -1714,7 +1714,7 @@ test('AT9: a status move landing inside the repair\'s write is put back to Triag
     let hit = false;
     w.hooks.push(['PATCH', /discord\.com\/api\/v10\/channels\/717$/, async () => { hit = true; }]);
     await sweepRun(w, 'fix');
-    assert.equal(hit, false, 'Triaged beside Closed: the repair sends no write, so nothing can be put back');
+    assert.equal(hit, false, 'Tracked beside Closed: the repair sends no write, so nothing can be put back');
   }
 });
 
@@ -1734,8 +1734,8 @@ test('AT11: the Accepted repair logs each outcome on its own line', async () => 
     ['removed', (w) => { w.issue(17); w.threads.get('717').applied_tags = ['t-retail', 't-acc', 's-tri']; }, /^#17: Accepted removed on the post$/],
     ['archived at the first read', (w) => { withLabel(w, 17); at(w, POST, 2, () => { w.threads.get('717').archived = true; }); },
       /^#17: the post is archived; its Accepted tag is left as it is$/],
-    ['not Triaged alone at the first read', (w) => { withLabel(w, 17); at(w, POST, 2, () => { w.threads.get('717').applied_tags = ['t-retail', 's-prog']; }); },
-      /^#17: Accepted left: the post does not show Triaged alone$/],
+    ['not Tracked alone at the first read', (w) => { withLabel(w, 17); at(w, POST, 2, () => { w.threads.get('717').applied_tags = ['t-retail', 's-prog']; }); },
+      /^#17: Accepted left: the post does not show Tracked alone$/],
     ['moved at the fresh read', (w) => { withLabel(w, 17); at(w, POST, 3, () => { w.threads.get('717').applied_tags = ['t-retail', 's-prog']; }); },
       /^#17: Accepted left: the post changed during the repair; the next sweep tries again$/],
     ['no free slot at the first read', (w) => { withLabel(w, 17); at(w, POST, 2, () => { w.threads.get('717').applied_tags = ['t-retail', 't-bug', 't-forever', 't-staff', 's-tri']; }); },
@@ -1744,7 +1744,7 @@ test('AT11: the Accepted repair logs each outcome on its own line', async () => 
       /^#17: the forum has no Accepted tag$/],
     ['already in step at the first read', (w) => { withLabel(w, 17); at(w, POST, 2, () => { w.threads.get('717').applied_tags.push('t-acc'); }); },
       /^#17: Accepted already in step on the post$/],
-    ['GitHub no longer wants Triaged', (w) => { withLabel(w, 17); at(w, HELP, 1, () => { w.prs.set(5, { author_association: 'MEMBER', state: 'OPEN', closes: [17] }); }); },
+    ['GitHub no longer wants Tracked', (w) => { withLabel(w, 17); at(w, HELP, 1, () => { w.prs.set(5, { author_association: 'MEMBER', state: 'OPEN', closes: [17] }); }); },
       /^#17: Accepted left for the post's next status change$/],
   ]) {
     try {
@@ -1857,10 +1857,10 @@ test('PT5: a forum without the Accepted tag an accepted issue needs fails the ru
   for (const [why, setup, event, line, shown, told] of [
     ['the status moves', fixPr, (w) => prEvent(w, 5), alone, 'In progress', 1],
     ['the post already shows the status', (w) => { fixPr(w); w.threads.get('717').applied_tags = ['t-retail', 's-prog']; }, (w) => prEvent(w, 5), alone, 'In progress', 0],
-    ['five other tags leave Triaged no slot', (w) => { w.threads.get('717').applied_tags = [...fiveOthers]; },
+    ['five other tags leave Tracked no slot', (w) => { w.threads.get('717').applied_tags = [...fiveOthers]; },
       (w) => go(w, 'issues', { action: 'reopened', issue: { number: 17 } }), alone, null, 0],
     ['the status write fails', (w) => { fixPr(w); refuseTagWrite(w); },
-      (w) => prEvent(w, 5), /^Error: could not update issue\(s\) #17; see above; setup problems: forum 900 has no "Accepted" tag, which issues with the accepted label need/, 'Triaged', 0],
+      (w) => prEvent(w, 5), /^Error: could not update issue\(s\) #17; see above; setup problems: forum 900 has no "Accepted" tag, which issues with the accepted label need/, 'Tracked', 0],
     // The post's read just before the write answers 404, so the run takes the
     // post as gone and has no other failure.
     ['the post goes before the write', (w) => {
@@ -1871,7 +1871,7 @@ test('PT5: a forum without the Accepted tag an accepted issue needs fails the ru
         once = true;
         w.fail.push(['GET', /discord\.com\/api\/v10\/channels\/717$/, new Response('{"message":"Unknown Channel","code":10003}', { status: 404 }), 1]);
       }]);
-    }, (w) => prEvent(w, 5), alone, 'Triaged', 0],
+    }, (w) => prEvent(w, 5), alone, 'Tracked', 0],
   ]) {
     const w = world();
     w.issue(17, { labels: ['from-discord', 'accepted'] });
@@ -2014,7 +2014,7 @@ test('PT5: a needs-info re-run whose issue read fails stops there, so no other s
   w.fail.push(['GET', /\/repos\/me\/one\/issues\/17$/, new Response('{}', { status: 500 }), 1]);
   await assert.rejects(go(w, 'issues', ev, { ...RUN, GITHUB_RUN_ATTEMPT: '2' }), /^Error: GitHub GET \/repos\/me\/one\/issues\/17 -> 500/);
   assert.deepEqual(w.said('717'), [], 'no message');
-  assert.equal(w.tagOf('717'), 'Triaged', 'no move');
+  assert.equal(w.tagOf('717'), 'Tracked', 'no move');
 });
 
 test('PT5: the sweep checks the forum of every post it reads, and its own mode, and is red in report mode too', async () => {

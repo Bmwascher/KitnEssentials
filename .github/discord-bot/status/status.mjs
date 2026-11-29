@@ -555,7 +555,7 @@ export async function run({ eventName, payload, env, fetchImpl = fetch, log = co
       } : undefined;
       let r;
       try {
-        // Triaged says only that the issue is filed: it never costs a staff
+        // Tracked says only that the issue is filed: it never costs a staff
         // tag. A status with news still takes the fifth slot, as at filing.
         // Each forum read is checked as it lands, so a failure after it, or a
         // post gone before the write, never hides a tag the forum lacks. A
@@ -583,7 +583,7 @@ export async function run({ eventName, payload, env, fetchImpl = fetch, log = co
       if (r.noRoom) log(`#${n}: ${NO_ACCEPTED_SLOT}`);
       if (r.noAccepted) log(`#${n}: ${NO_ACCEPTED_TAG}`);
       if (r.skipped) {
-        // The forum has no such tag, or no free slot for Triaged: the post did
+        // The forum has no such tag, or no free slot for Tracked: the post did
         // not move, and this move's
         // message stays owed until a re-run once the tag exists.
         log(`#${n}: ${r.skipped}`);
@@ -654,7 +654,7 @@ export async function run({ eventName, payload, env, fetchImpl = fetch, log = co
   }
 
   // The sweep's Accepted-only repair, on an open issue GitHub wants at
-  // Triaged only. It reads no records, claims no note and moves no status.
+  // Tracked only. It reads no records, claims no note and moves no status.
   async function repairAccepted(n) {
     const issue = await gh.getIssue(repo, n);
     if (!eligible(issue)) return;
@@ -674,7 +674,7 @@ export async function run({ eventName, payload, env, fetchImpl = fetch, log = co
     }
     if (r.wrote) log(`#${n}: Accepted ${want ? 'shown' : 'removed'} on the post`);
     else if (r.archived) log(`#${n}: the post is archived; its Accepted tag is left as it is`);
-    else if (r.refused) log(`#${n}: Accepted left: the post does not show Triaged alone`);
+    else if (r.refused) log(`#${n}: Accepted left: the post does not show Tracked alone`);
     else if (r.raced) log(`#${n}: Accepted left: the post changed during the repair; the next sweep tries again`);
     else if (r.noAccepted) log(`#${n}: ${NO_ACCEPTED_TAG}`);
     else if (r.noRoom) log(`#${n}: ${NO_ACCEPTED_SLOT}`);
@@ -873,9 +873,9 @@ export async function run({ eventName, payload, env, fetchImpl = fetch, log = co
         throw e;
       }
     } else if (['opened', 'closed', 'reopened'].includes(payload.action)) {
-      // At `opened` the Worker has tagged a post with no status Triaged and
+      // At `opened` the Worker has tagged a post with no status Tracked and
       // said "now tracked" itself, or tagged nothing when GitHub answered it
-      // late: this run puts the post's status in step with GitHub. Triaged
+      // late: this run puts the post's status in step with GitHub. Tracked
       // has no message; when GitHub already calls for one that has (a fix PR
       // opened, a close, before this run started), this run tells it, and
       // the note rules let only one run send it.
@@ -989,8 +989,8 @@ export async function run({ eventName, payload, env, fetchImpl = fetch, log = co
       if (shown !== undefined && shown !== status) parts.push(`post ${shown || '(no status)'} -> ${status}`);
       // Accepted lines are kept apart from the post's other lines and judged
       // on the tags as read; a status repair in the same sweep can change the
-      // answer. Only a post showing Triaged alone, on an issue GitHub wants
-      // at Triaged, is repaired; any other waits for its next status change.
+      // answer. Only a post showing Tracked alone, on an issue GitHub wants
+      // at Tracked, is repaired; any other waits for its next status change.
       const accParts = [];
       let accRepairable = false;
       if (post && !post.archived) {

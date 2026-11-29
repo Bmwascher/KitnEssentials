@@ -112,7 +112,7 @@ test('a bad form value creates nothing and says why', async () => {
   assert.equal(f.calls.length, 0);
 });
 
-test('submitting files the issue, tags the post Triaged and tells the player', async () => {
+test('submitting files the issue, tags the post Tracked and tells the player', async () => {
   let created;
   const f = fakeFetch(discordRoutes(githubRoutes([], [
     ['POST', /api\.github\.com\/repos\/me\/test-one\/issues$/, (b) => { created = b; return { number: 17, html_url: 'https://github.com/me/test-one/issues/17' }; }],
@@ -1613,9 +1613,9 @@ const CHANNELS = [
   { id: '900', type: 15, name: 'retail-bugs', available_tags: FORUM.available_tags },
   { id: '901', type: 15, name: 'feedback', available_tags: [
     { id: 'f-retail', name: 'Retail' }, { id: 'f-forever', name: 'Forever' }, { id: 'f-feat', name: 'Feedback' }, { id: 'f-staff', name: 'Staff note' },
-    { id: 'f-tri', name: 'Triaged' }, { id: 'f-acc', name: 'Accepted' }, { id: 'f-one', name: 'ONE' }, { id: 'f-two', name: 'TWO' },
+    { id: 'f-tri', name: 'Tracked' }, { id: 'f-acc', name: 'Accepted' }, { id: 'f-one', name: 'ONE' }, { id: 'f-two', name: 'TWO' },
   ] },
-  { id: '902', type: 15, name: 'forever-bugs', available_tags: [{ id: 'v-bug', name: 'Bug' }, { id: 'v-tri', name: 'Triaged' }, { id: 'v-acc', name: 'Accepted' }, { id: 'v-two', name: 'TWO' }] },
+  { id: '902', type: 15, name: 'forever-bugs', available_tags: [{ id: 'v-bug', name: 'Bug' }, { id: 'v-tri', name: 'Tracked' }, { id: 'v-acc', name: 'Accepted' }, { id: 'v-two', name: 'TWO' }] },
 ];
 const answerOf = (v) => (typeof v === 'function' ? v() : v);
 // A move's world: post 700 in forum 900, filed nowhere, with the server's
@@ -1688,7 +1688,7 @@ function moveWorld(edit = () => {}) {
 }
 // A filed post: issue:700 names ONE #40, whose title, labels and footer are
 // the bot's, with its checklist record naming thread 960. The post shows
-// Triaged and Accepted.
+// Tracked and Accepted.
 const ISSUE_URL = 'https://github.com/me/test-one/issues/40';
 const ISSUE_BODY = '| Reporter | Pat |\n\n## Report\n\n> My bags overlap\n\n<!-- discord-message: 700 -->\n<!-- discord-thread: 700 reporter: 42 -->';
 const filedIssue = (over = {}) => ({

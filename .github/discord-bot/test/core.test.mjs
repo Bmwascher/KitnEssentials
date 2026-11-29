@@ -105,19 +105,19 @@ test('a hostile name stays one row of text: no Markdown, mention or reordering',
 
 
 test('a status swap keeps the other tags; a post shows a wanted status wherever its tag sits', () => {
-  const avail = [{ id: 'r', name: 'Retail' }, { id: 'b', name: 'Bug' }, { id: 't', name: 'Triaged' }, { id: 'p', name: 'In progress' }];
+  const avail = [{ id: 'r', name: 'Retail' }, { id: 'b', name: 'Bug' }, { id: 't', name: 'Tracked' }, { id: 'p', name: 'In progress' }];
   const five = ['a', 'b2', 'c', 'd', 'e'].map((id) => ({ id, name: id }));
   const all = [...five, ...avail];
   for (const [why, args, want] of [
     ['the status replaces the old one and keeps the rest', [['r', 'b', 't'], avail, 'In progress'], ['r', 'b', 'p']],
-    ['five other tags: the status takes the fifth slot', [five.map((t) => t.id), all, 'Triaged'], ['a', 'b2', 'c', 'd', 't']],
+    ['five other tags: the status takes the fifth slot', [five.map((t) => t.id), all, 'Tracked'], ['a', 'b2', 'c', 'd', 't']],
     ['the forum has no such tag', [['r'], avail, 'Shipped'], null],
   ]) assert.deepEqual(C.nextAppliedTags(...args), want, why);
   for (const [why, applied, prefer, want] of [
     ['the first status tag', ['p', 't', 'r'], undefined, 'In progress'],
-    ['the wanted status second: shown all the same', ['p', 't', 'r'], 'Triaged', 'Triaged'],
-    ['the wanted status absent: the first status tag', ['p', 'r'], 'Triaged', 'In progress'],
-    ['no status tag', ['r'], 'Triaged', null],
+    ['the wanted status second: shown all the same', ['p', 't', 'r'], 'Tracked', 'Tracked'],
+    ['the wanted status absent: the first status tag', ['p', 'r'], 'Tracked', 'In progress'],
+    ['no status tag', ['r'], 'Tracked', null],
   ]) assert.equal(C.currentStatus(applied, avail, prefer), want, why);
   assert.deepEqual(C.otherTags(['a', 't', 'b2', 'p'], all), ['a', 'b2'], 'every tag but the status tags');
 });
@@ -490,26 +490,26 @@ test('a reply pings its target; a refused reply goes once more plain, and any ot
 
 test('status writes read the post again first, never reopen a post already showing its status, and drop a staff tag only when asked', async () => {
   const forum = { id: '900', available_tags: [{ id: 'r', name: 'Retail' }, { id: 'x', name: 'Staff note' }, { id: 'a', name: 'A' },
-    { id: 'b2', name: 'B' }, { id: 'c', name: 'C' }, { id: 't', name: 'Triaged' }, { id: 'p', name: 'In progress' }] };
+    { id: 'b2', name: 'B' }, { id: 'c', name: 'C' }, { id: 't', name: 'Tracked' }, { id: 'p', name: 'In progress' }] };
   const post = (tags, archived = false) => ({ id: '700', parent_id: '900', applied_tags: tags, thread_metadata: { archived } });
   const five = ['r', 'x', 'a', 'b2', 'c'];
   for (const [why, reads, write, patches, out] of [
     ['a status another writer set between the reads: no write', [post(['r']), post(['r', 'p'])],
-      (d) => d.setStatus('700', 'Triaged'), [], { raced: true }],
+      (d) => d.setStatus('700', 'Tracked'), [], { raced: true }],
     ['a tag added between the reads is kept', [post(['r']), post(['r', 'x'])],
-      (d) => d.setStatus('700', 'Triaged'), [{ applied_tags: ['r', 'x', 't'] }], { raced: false }],
+      (d) => d.setStatus('700', 'Tracked'), [{ applied_tags: ['r', 'x', 't'] }], { raced: false }],
     // A second status tag is no reason to reopen an archived post, in either order.
     ['an archived post showing its status first, beside a second status tag', [post(['t', 'p', 'r'], true)],
-      (d) => d.setStatus('700', 'Triaged'), [], { from: 'Triaged' }],
+      (d) => d.setStatus('700', 'Tracked'), [], { from: 'Tracked' }],
     ['an archived post showing its status second', [post(['p', 't', 'r'], true)],
-      (d) => d.setStatus('700', 'Triaged'), [], { from: 'Triaged' }],
+      (d) => d.setStatus('700', 'Tracked'), [], { from: 'Tracked' }],
     ['an archived post whose status moves: reopened in the same write', [post(['r', 't'], true)],
-      (d) => d.setStatus('700', 'In progress'), [{ applied_tags: ['r', 'p'], archived: false }], { from: 'Triaged' }],
-    // A status run never drops a staff tag to show Triaged.
+      (d) => d.setStatus('700', 'In progress'), [{ applied_tags: ['r', 'p'], archived: false }], { from: 'Tracked' }],
+    // A status run never drops a staff tag to show Tracked.
     ['no status and five other tags, nothing to drop: no write', [post(five)],
-      (d) => d.setStatus('700', 'Triaged', undefined, { dropOther: false }), [], { skipped: true }],
+      (d) => d.setStatus('700', 'Tracked', undefined, { dropOther: false }), [], { skipped: true }],
     ['the same at filing, as today: the fifth tag makes room', [post(five), post(five)],
-      (d) => d.setStatus('700', 'Triaged'), [{ applied_tags: ['r', 'x', 'a', 'b2', 't'] }], { skipped: false }],
+      (d) => d.setStatus('700', 'Tracked'), [{ applied_tags: ['r', 'x', 'a', 'b2', 't'] }], { skipped: false }],
   ]) {
     const queue = [...reads];
     const f = fakeFetch([
@@ -524,7 +524,7 @@ test('status writes read the post again first, never reopen a post already showi
 });
 
 test('a tag staff add while the forum is read is kept: the post is read again, just before the write', async () => {
-  const tags = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }, { id: 'd', name: 'D' }, { id: 'x', name: 'Staff note' }, { id: 't', name: 'Triaged' }];
+  const tags = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }, { id: 'd', name: 'D' }, { id: 'x', name: 'Staff note' }, { id: 't', name: 'Tracked' }];
   const post = { id: '700', parent_id: '900', applied_tags: ['a', 'b', 'c', 'd'] };
   let forumReads = 0;
   const f = fakeFetch([
@@ -533,47 +533,47 @@ test('a tag staff add while the forum is read is kept: the post is read again, j
     ['GET', /\/channels\/900$/, () => { if (++forumReads === 1) post.applied_tags.push('x'); return { id: '900', available_tags: tags }; }],
     ['PATCH', /\/channels\/700$/, () => ({})],
   ]);
-  const r = await discordClient('t', f).setStatus('700', 'Triaged', undefined, { dropOther: false });
+  const r = await discordClient('t', f).setStatus('700', 'Tracked', undefined, { dropOther: false });
   assert.deepEqual(f.find('PATCH', /\/channels\/700$/), [], 'no staff tag is dropped');
   assert.match(r.skipped, /no free tag slot/);
 });
 
 test('CT1: tag planning: the status takes its slot, Accepted only a free one, and a staff tag is dropped only when asked', () => {
   const avail = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }, { id: 'd', name: 'D' }, { id: 'e', name: 'E' },
-    { id: 'tri', name: 'Triaged' }, { id: 'wf', name: "Won't fix" }, { id: 'acc', name: 'Accepted' }];
+    { id: 'tri', name: 'Tracked' }, { id: 'wf', name: "Won't fix" }, { id: 'acc', name: 'Accepted' }];
   const names = C.CHECKLIST_NAMES;
   const keep = { names, accepted: false, dropOther: false };
   for (const [why, current, status, opts, want] of [
-    ['the status replaces the old one and keeps other tags', ['a', 'wf'], 'Triaged', keep, { tags: ['a', 'tri'] }],
+    ['the status replaces the old one and keeps other tags', ['a', 'wf'], 'Tracked', keep, { tags: ['a', 'tri'] }],
     ['the forum lacks the status tag: the tags stay as they are', ['a', 'acc'], 'Done', keep, { tags: ['a', 'acc'], missing: true }],
-    ['five other tags and no status: nothing is dropped', ['a', 'b', 'c', 'd', 'e'], 'Triaged', keep, { tags: ['a', 'b', 'c', 'd', 'e'], full: true }],
-    ['five other tags with dropOther: the fifth makes room, as today', ['a', 'b', 'c', 'd', 'e'], 'Triaged', { names, accepted: false }, { tags: ['a', 'b', 'c', 'd', 'tri'] }],
-    ['Accepted goes into a free slot', ['a', 'tri'], 'Triaged', { ...keep, accepted: true }, { tags: ['a', 'tri', 'acc'] }],
-    ['no free slot for Accepted: nothing is dropped', ['a', 'b', 'c', 'd', 'tri'], 'Triaged', { ...keep, accepted: true }, { tags: ['a', 'b', 'c', 'd', 'tri'], noRoom: true }],
-    ['Accepted and four other tags with a status to place: the four stay, Accepted waits', ['acc', 'a', 'b', 'c', 'd'], 'Triaged', { ...keep, accepted: true }, { tags: ['a', 'b', 'c', 'd', 'tri'], noRoom: true }],
-    ['Accepted is taken off when not wanted', ['a', 'acc', 'tri'], 'Triaged', keep, { tags: ['a', 'tri'] }],
+    ['five other tags and no status: nothing is dropped', ['a', 'b', 'c', 'd', 'e'], 'Tracked', keep, { tags: ['a', 'b', 'c', 'd', 'e'], full: true }],
+    ['five other tags with dropOther: the fifth makes room, as today', ['a', 'b', 'c', 'd', 'e'], 'Tracked', { names, accepted: false }, { tags: ['a', 'b', 'c', 'd', 'tri'] }],
+    ['Accepted goes into a free slot', ['a', 'tri'], 'Tracked', { ...keep, accepted: true }, { tags: ['a', 'tri', 'acc'] }],
+    ['no free slot for Accepted: nothing is dropped', ['a', 'b', 'c', 'd', 'tri'], 'Tracked', { ...keep, accepted: true }, { tags: ['a', 'b', 'c', 'd', 'tri'], noRoom: true }],
+    ['Accepted and four other tags with a status to place: the four stay, Accepted waits', ['acc', 'a', 'b', 'c', 'd'], 'Tracked', { ...keep, accepted: true }, { tags: ['a', 'b', 'c', 'd', 'tri'], noRoom: true }],
+    ['Accepted is taken off when not wanted', ['a', 'acc', 'tri'], 'Tracked', keep, { tags: ['a', 'tri'] }],
   ]) {
     const r = C.planTags(current, avail, status, opts);
     assert.deepEqual(r.tags, want.tags, why);
     for (const k of ['missing', 'full', 'noRoom']) assert.equal(r[k], !!want[k], `${why}: ${k}`);
   }
   const noAccepted = avail.filter((t) => t.id !== 'acc');
-  assert.equal(C.planTags(['a'], noAccepted, 'Triaged', { ...keep, accepted: true }).noAccepted, true, 'a forum with no Accepted tag');
+  assert.equal(C.planTags(['a'], noAccepted, 'Tracked', { ...keep, accepted: true }).noAccepted, true, 'a forum with no Accepted tag');
   // A second tag named Accepted in another letter case is the bot's too.
   const twice = [...avail, { id: 'acc2', name: 'ACCEPTED' }];
-  assert.deepEqual(C.planTags(['a', 'acc2', 'tri'], twice, 'Triaged', keep).tags, ['a', 'tri'], 'every Accepted tag is taken off');
-  assert.deepEqual(C.planTags(['a', 'acc2', 'tri'], twice, 'Triaged', { ...keep, accepted: true }).tags, ['a', 'tri', 'acc'], 'and one is set');
+  assert.deepEqual(C.planTags(['a', 'acc2', 'tri'], twice, 'Tracked', keep).tags, ['a', 'tri'], 'every Accepted tag is taken off');
+  assert.deepEqual(C.planTags(['a', 'acc2', 'tri'], twice, 'Tracked', { ...keep, accepted: true }).tags, ['a', 'tri', 'acc'], 'and one is set');
 });
 
 test('CT2: a public status and close reason map to a checklist status, and only a finished one with a close has an archive key', () => {
   for (const [status, reason, want] of [
-    ['Triaged', null, 'Triaged'], ['In progress', null, 'In progress'], ['Fixed, next update', 'completed', 'Fixed'],
+    ['Tracked', null, 'Tracked'], ['In progress', null, 'In progress'], ['Fixed, next update', 'completed', 'Fixed'],
     ['Shipped', 'completed', 'Shipped'], ['Closed', 'completed', 'Done'], ['Closed', 'not_planned', "Won't fix"], ['Closed', 'duplicate', 'Duplicate'],
   ]) assert.equal(C.checklistStatus(status, reason), want, `${status}, ${reason}`);
   const close = { id: 77 };
   for (const [name, c, want] of [
     ['Shipped', close, 'Shipped:77'], ["Won't fix", close, "Won't fix:77"], ['Duplicate', close, 'Duplicate:77'],
-    ['Fixed', close, null], ['Triaged', null, null], ['Done', null, null],
+    ['Fixed', close, null], ['Tracked', null, null], ['Done', null, null],
   ]) assert.equal(C.checklistKey(name, c), want, name);
 });
 
@@ -592,7 +592,7 @@ test('CT4: the staff checklist forum is never a player forum, even when FORUMS l
 });
 
 test('CT5: a checklist tag write reads the forum, then the thread, and keeps the archive state unless told to open', async () => {
-  const forum = { id: '950', available_tags: [{ id: 'tri', name: 'Triaged' }, { id: 'prog', name: 'In progress' }, { id: 'acc', name: 'Accepted' }] };
+  const forum = { id: '950', available_tags: [{ id: 'tri', name: 'Tracked' }, { id: 'prog', name: 'In progress' }, { id: 'acc', name: 'Accepted' }] };
   const thread = (tags, archived, parent = '950') => ({ id: '960', parent_id: parent, applied_tags: tags, thread_metadata: { archived } });
   const plan = (status, accepted) => (applied, available) => C.planTags(applied, available, status, { names: C.CHECKLIST_NAMES, accepted, dropOther: false });
   const both = [{ applied_tags: ['prog'], archived: false }, { archived: true }];
@@ -600,10 +600,10 @@ test('CT5: a checklist tag write reads the forum, then the thread, and keeps the
     ['an open thread: one write', thread(['tri'], false), plan('In progress', false), false, [{ applied_tags: ['prog'] }]],
     ['an archived thread: opened in the write, archived again next', thread(['tri'], true), plan('In progress', true), false,
       [{ applied_tags: ['prog', 'acc'], archived: false }, { archived: true }]],
-    ['tags already right: no write', thread(['tri'], true), plan('Triaged', false), false, []],
+    ['tags already right: no write', thread(['tri'], true), plan('Tracked', false), false, []],
     ['the forum lacks the status tag: no write, even for Accepted', thread(['tri'], true), plan('Done', true), false, []],
     ['told to open: the write opens it and leaves it open', thread(['tri'], true), plan('In progress', false), true, [{ applied_tags: ['prog'], archived: false }]],
-    ['told to open, tags right: it is only opened', thread(['tri'], true), plan('Triaged', false), true, [{ archived: false }]],
+    ['told to open, tags right: it is only opened', thread(['tri'], true), plan('Tracked', false), true, [{ archived: false }]],
     ['told to open, the status tag missing: opened, no tags written', thread(['tri'], true), plan('Done', false), true, [{ archived: false }]],
     ['the re-archive fails: thrown', thread(['tri'], true), plan('In progress', false), false, both, { 2: 500 }, 'thrown'],
     ['the opening write fails: nothing more sent, thrown', thread(['tri'], true), plan('In progress', false), false,
@@ -645,26 +645,26 @@ test('CT8: a Discord answer that is not JSON is reported by its request and stat
 // ---- The Accepted tag on the player's post -----------------------------------------
 
 test('AT1: a post\'s status tags are listed in tag order, and the status it shows still prefers the wanted one', () => {
-  const avail = [{ id: 'r', name: 'Retail' }, { id: 't', name: 'Triaged' }, { id: 'p', name: 'In progress' },
+  const avail = [{ id: 'r', name: 'Retail' }, { id: 't', name: 'Tracked' }, { id: 'p', name: 'In progress' },
     { id: 'z', name: 'Closed' }, { id: 'acc', name: 'Accepted' }, { id: 'wf', name: "Won't fix" }];
   for (const [why, applied, want] of [
-    ['Triaged alone, beside other tags', ['r', 'acc', 't'], ['Triaged']],
-    ['two status tags, in tag order', ['z', 'r', 't'], ['Closed', 'Triaged']],
+    ['Tracked alone, beside other tags', ['r', 'acc', 't'], ['Tracked']],
+    ['two status tags, in tag order', ['z', 'r', 't'], ['Closed', 'Tracked']],
     ['no status tag', ['r', 'acc'], []],
-    ['a checklist-only status tag is not a player status', ['wf', 't'], ['Triaged']],
+    ['a checklist-only status tag is not a player status', ['wf', 't'], ['Tracked']],
   ]) assert.deepEqual(C.shownStatuses(applied, avail), want, why);
-  assert.equal(C.currentStatus(['z', 't'], avail, 'Triaged'), 'Triaged', 'the wanted status shows wherever it sits');
+  assert.equal(C.currentStatus(['z', 't'], avail, 'Tracked'), 'Tracked', 'the wanted status shows wherever it sits');
 });
 
-test('AT4: only status tags that are Triaged and nothing else count as Triaged alone', () => {
+test('AT4: only status tags that are Tracked and nothing else count as Tracked alone', () => {
   for (const [statuses, want] of [
-    [['Triaged'], true], [['Triaged', 'Closed'], false], [['Closed', 'Triaged'], false], [['In progress'], false], [[], false],
+    [['Tracked'], true], [['Tracked', 'Closed'], false], [['Closed', 'Tracked'], false], [['In progress'], false], [[], false],
   ]) assert.equal(C.triagedAlone(statuses), want, statuses.join(', ') || '(none)');
 });
 
 test('AT2: a status move with `accepted` places or removes Accepted in its one write, in a free slot only; the Worker\'s move plans as before', async () => {
   const forum = { id: '900', available_tags: [{ id: 'r', name: 'Retail' }, { id: 'x', name: 'Staff note' }, { id: 'a', name: 'A' },
-    { id: 'b2', name: 'B' }, { id: 't', name: 'Triaged' }, { id: 'p', name: 'In progress' }, { id: 'acc', name: 'Accepted' }] };
+    { id: 'b2', name: 'B' }, { id: 't', name: 'Tracked' }, { id: 'p', name: 'In progress' }, { id: 'acc', name: 'Accepted' }] };
   const noAccepted = { ...forum, available_tags: forum.available_tags.filter((t) => t.id !== 'acc') };
   const post = (tags, archived = false) => ({ id: '700', parent_id: '900', applied_tags: tags, thread_metadata: { archived } });
   const move = (status, accepted) => (d) => d.setStatus('700', status, undefined, { accepted });
@@ -675,10 +675,10 @@ test('AT2: a status move with `accepted` places or removes Accepted in its one w
     ['a move removes Accepted', [post(['acc', 'r', 't'])], move('In progress', false), [{ applied_tags: ['r', 'p'] }], {}],
     ['no free slot: the status moves, Accepted waits, nothing is dropped', [post(['r', 'x', 'a', 'b2', 't'])], move('In progress', true),
       [{ applied_tags: ['r', 'x', 'a', 'b2', 'p'] }], { noRoom: true }],
-    ['the status already shows, no Accepted tag and Accepted wanted: no write', [post(['r', 't'])], move('Triaged', true), [], {}],
-    ['the same on an archived post', [post(['r', 't'], true)], move('Triaged', true), [], {}],
-    ['the status already shows, an Accepted tag and Accepted not wanted: no write', [post(['r', 't', 'acc'])], move('Triaged', false), [], {}],
-    ['the same on an archived post', [post(['r', 't', 'acc'], true)], move('Triaged', false), [], {}],
+    ['the status already shows, no Accepted tag and Accepted wanted: no write', [post(['r', 't'])], move('Tracked', true), [], {}],
+    ['the same on an archived post', [post(['r', 't'], true)], move('Tracked', true), [], {}],
+    ['the status already shows, an Accepted tag and Accepted not wanted: no write', [post(['r', 't', 'acc'])], move('Tracked', false), [], {}],
+    ['the same on an archived post', [post(['r', 't', 'acc'], true)], move('Tracked', false), [], {}],
     ['a tag added between the reads is kept beside Accepted', [post(['r', 't']), post(['r', 'x', 't'])], move('In progress', true),
       [{ applied_tags: ['r', 'x', 'p', 'acc'] }], {}],
     ['the forum lacks the status tag: no write', [post(['r', 't'])], move('Shipped', true), [], { skipped: true }],
@@ -687,7 +687,7 @@ test('AT2: a status move with `accepted` places or removes Accepted in its one w
     ['no Accepted tag in the forum, Accepted not wanted: the status moves and nothing is reported', [post(['r', 't'])], move('In progress', false),
       [{ applied_tags: ['r', 'p'] }], { noAccepted: false }, noAccepted],
     ['the Worker\'s move (no `accepted`): Accepted is one more tag, and the status goes last', [post(['acc', 'r'])],
-      (d) => d.setStatus('700', 'Triaged'), [{ applied_tags: ['acc', 'r', 't'] }], {}],
+      (d) => d.setStatus('700', 'Tracked'), [{ applied_tags: ['acc', 'r', 't'] }], {}],
   ]) {
     const queue = [...reads];
     const f = fakeFetch([
@@ -701,23 +701,23 @@ test('AT2: a status move with `accepted` places or removes Accepted in its one w
   }
 });
 
-test('AT3: the Accepted-only write changes only Accepted, and only on an active post showing Triaged alone at both reads', async () => {
+test('AT3: the Accepted-only write changes only Accepted, and only on an active post showing Tracked alone at both reads', async () => {
   const forum = { id: '900', available_tags: [{ id: 'r', name: 'Retail' }, { id: 'x', name: 'Staff note' }, { id: 'a', name: 'A' },
-    { id: 'b2', name: 'B' }, { id: 't', name: 'Triaged' }, { id: 'p', name: 'In progress' }, { id: 'z', name: 'Closed' }, { id: 'acc', name: 'Accepted' }] };
+    { id: 'b2', name: 'B' }, { id: 't', name: 'Tracked' }, { id: 'p', name: 'In progress' }, { id: 'z', name: 'Closed' }, { id: 'acc', name: 'Accepted' }] };
   const noAccepted = { ...forum, available_tags: forum.available_tags.filter((t) => t.id !== 'acc') };
   const twice = { ...forum, available_tags: [...forum.available_tags, { id: 'acc2', name: 'ACCEPTED' }] };
   const post = (tags, archived = false) => ({ id: '700', parent_id: '900', applied_tags: tags, thread_metadata: { archived } });
   for (const [why, reads, want, patches, out, forumNow = forum] of [
     ['a second, differently cased Accepted tag already shows: no write', [post(['r', 't', 'acc2'])], true, [], { wrote: false }, twice],
-    ['Triaged alone: Accepted added, nothing else changed', [post(['r', 't'])], true, [{ applied_tags: ['r', 't', 'acc'] }], { wrote: true }],
+    ['Tracked alone: Accepted added, nothing else changed', [post(['r', 't'])], true, [{ applied_tags: ['r', 't', 'acc'] }], { wrote: true }],
     ['not wanted: Accepted removed', [post(['r', 'acc', 't'])], false, [{ applied_tags: ['r', 't'] }], { wrote: true }],
     ['a tag added between the reads is kept', [post(['r', 't']), post(['r', 'x', 't'])], true, [{ applied_tags: ['r', 'x', 't', 'acc'] }], { wrote: true }],
     ['In progress: refused', [post(['r', 'p'])], true, [], { refused: true }],
-    ['Triaged beside Closed: refused', [post(['r', 't', 'z'])], true, [], { refused: true }],
-    ['Closed beside Triaged: refused', [post(['z', 'r', 't'])], true, [], { refused: true }],
+    ['Tracked beside Closed: refused', [post(['r', 't', 'z'])], true, [], { refused: true }],
+    ['Closed beside Tracked: refused', [post(['z', 'r', 't'])], true, [], { refused: true }],
     ['no status tag: refused', [post(['r'])], true, [], { refused: true }],
-    ['Triaged at the first read, In progress at the fresh read: no write', [post(['r', 't']), post(['r', 'p'])], true, [], { raced: true }],
-    ['Triaged alone at the first read, Triaged beside Closed at the fresh read: no write', [post(['r', 't']), post(['r', 't', 'z'])], true, [], { raced: true }],
+    ['Tracked at the first read, In progress at the fresh read: no write', [post(['r', 't']), post(['r', 'p'])], true, [], { raced: true }],
+    ['Tracked alone at the first read, Tracked beside Closed at the fresh read: no write', [post(['r', 't']), post(['r', 't', 'z'])], true, [], { raced: true }],
     ['archived at the first read', [post(['r', 't'], true)], true, [], { archived: true }],
     ['archived at the fresh read', [post(['r', 't']), post(['r', 't'], true)], true, [], { archived: true }],
     ['five tags: no room', [post(['r', 'x', 'a', 'b2', 't'])], true, [], { noRoom: true, wrote: false }],
@@ -757,7 +757,7 @@ test('a message read takes only its own 404 for a deleted message', async () => 
 test('REPO_TAGS reads as tag name to key in any letter case, and a post\'s tags give a key only when they give one', () => {
   const tags = C.parseRepoTags('{"UI":"UI","Kitn":" ke ","Core":"KE"}');
   assert.deepEqual(tags, { ui: 'UI', kitn: 'KE', core: 'KE' }, 'keys read as normRepoKey reads them: trimmed, in upper case');
-  assert.deepEqual(C.parseRepoTags('{"Triaged":"UI","accepted":"UI","UI":"UI"}'), { ui: 'UI' }, 'a status or Accepted tag is never a repo tag');
+  assert.deepEqual(C.parseRepoTags('{"Tracked":"UI","accepted":"UI","UI":"UI"}'), { ui: 'UI' }, 'a status or Accepted tag is never a repo tag');
   for (const [why, names, want] of [
     ['one repo tag', ['Bug', 'ui'], 'UI'],
     ['two tags naming one key', ['KITN', 'core'], 'KE'],
@@ -856,12 +856,12 @@ test('a moved issue\'s title gets the new key, client and type, and keeps its mo
 
 test('a moved post keeps the tags the new forum has and gets its client tags, five at most in order', () => {
   const FROM = [
-    { id: 'f-retail', name: 'Retail' }, { id: 'f-bug', name: 'Bug' }, { id: 'f-tri', name: 'Triaged' }, { id: 'f-acc', name: 'Accepted' },
+    { id: 'f-retail', name: 'Retail' }, { id: 'f-bug', name: 'Bug' }, { id: 'f-tri', name: 'Tracked' }, { id: 'f-acc', name: 'Accepted' },
     { id: 'f-mage', name: 'Mage' }, { id: 'f-one', name: 'ONE' }, { id: 'f-staff', name: 'Staff note' }, { id: 'f-extra', name: 'Extra' },
     { id: 'f-retail2', name: 'Retail UI' }, { id: 'f-prog', name: 'In progress' }, { id: 'f-fixed', name: 'Fixed, next update' },
   ];
   const TO = [
-    { id: 't-retail', name: 'retail' }, { id: 't-forever', name: 'Forever' }, { id: 't-bug', name: 'Bug' }, { id: 't-tri', name: 'TRIAGED' },
+    { id: 't-retail', name: 'retail' }, { id: 't-forever', name: 'Forever' }, { id: 't-bug', name: 'Bug' }, { id: 't-tri', name: 'TRACKED' },
     { id: 't-acc', name: 'Accepted' }, { id: 't-staff', name: 'Staff note' }, { id: 't-extra', name: 'Extra' }, { id: 't-one', name: 'ONE' }, { id: 't-two', name: 'TWO' },
     { id: 't-two2', name: 'Two alias' }, { id: 't-retail2', name: 'Retail UI' }, { id: 't-prog', name: 'In progress' }, { id: 't-fixed', name: 'Fixed, next update' },
   ];
@@ -881,7 +881,7 @@ test('a moved post keeps the tags the new forum has and gets its client tags, fi
     ['a repo tag the new forum has is kept, by name like any tag', ['f-one', 'f-staff'], {}, ['t-one', 't-staff']],
     ['six cut to five: status, repo, client, Accepted, then the post\'s order', ['f-staff', 'f-extra', 'f-acc', 'f-tri', 'f-one'], { fixedClient: null },
       ['t-tri', 't-one', 't-retail', 't-acc', 't-staff']],
-    ['a status tag named in REPO_TAGS stays a status tag', ['f-tri', 'f-one'], { repoTags: C.parseRepoTags('{"Triaged":"TWO","ONE":"ONE"}') }, ['t-tri', 't-one']],
+    ['a status tag named in REPO_TAGS stays a status tag', ['f-tri', 'f-one'], { repoTags: C.parseRepoTags('{"Tracked":"TWO","ONE":"ONE"}') }, ['t-tri', 't-one']],
     ['All: a second Retail alias ranks with the rest, so Forever stays', ['f-retail', 'f-retail2', 'f-staff', 'f-acc', 'f-tri'], { fixedClient: null, client: 'All' },
       ['t-tri', 't-retail', 't-forever', 't-acc', 't-retail2']],
     ['three status tags: the first ranks first, the others with the rest, so both clients, the repo and Accepted stay',
@@ -921,14 +921,14 @@ test('a moved post keeps the tags the new forum has and gets its client tags, fi
     // and Accepted keeps its place in the five.
     ['All: a kept Retail tag and an added combined one: Accepted stays', ['f-tri', 'f-one', 'f-two', 'f-retail', 'f-acc'], {
       from: [...FROM, { id: 'f-two', name: 'TWO' }],
-      to: [{ id: 'w-tri', name: 'Triaged' }, { id: 'w-one', name: 'ONE' }, { id: 'w-two', name: 'TWO' }, { id: 'w-retail', name: 'Retail' }, { id: 'w-acc', name: 'Accepted' }, { id: 'w-both', name: 'Retail Forever' }],
+      to: [{ id: 'w-tri', name: 'Tracked' }, { id: 'w-one', name: 'ONE' }, { id: 'w-two', name: 'TWO' }, { id: 'w-retail', name: 'Retail' }, { id: 'w-acc', name: 'Accepted' }, { id: 'w-both', name: 'Retail Forever' }],
       fixedClient: null, client: 'All',
     }, ['w-tri', 'w-one', 'w-two', 'w-both', 'w-acc']],
     // A forum with both a Forever tag and a combined one: the combined tag is
     // added, so the status, three repos and both clients fit in five.
     ['All: the combined tag is preferred to a single one', ['f-tri', 'f-one', 'f-two', 'f-three', 'f-retail'], {
       from: [...FROM, { id: 'f-two', name: 'TWO' }, { id: 'f-three', name: 'THREE' }],
-      to: [{ id: 'v-tri', name: 'Triaged' }, { id: 'v-one', name: 'ONE' }, { id: 'v-two', name: 'TWO' }, { id: 'v-three', name: 'THREE' },
+      to: [{ id: 'v-tri', name: 'Tracked' }, { id: 'v-one', name: 'ONE' }, { id: 'v-two', name: 'TWO' }, { id: 'v-three', name: 'THREE' },
         { id: 'v-retail', name: 'Retail' }, { id: 'v-forever', name: 'Forever' }, { id: 'v-both', name: 'Retail Forever' }],
       fixedClient: null, client: 'All', repoTags: C.parseRepoTags('{"ONE":"ONE","TWO":"TWO","THREE":"THREE"}'),
     }, ['v-tri', 'v-one', 'v-two', 'v-three', 'v-both']],
@@ -1025,7 +1025,7 @@ test('isBotCopy: only a message the bot\'s own webhook posted', () => {
   ]) assert.equal(C.isBotCopy(m, 'app'), want, why);
 });
 test('setStatus and fixAccepted report their forum read to onForum, as that read answered, before anything after it can fail, and only a forum', async () => {
-  const base = [{ id: 'r', name: 'Retail' }, { id: 't', name: 'Triaged' }, { id: 'p', name: 'In progress' }];
+  const base = [{ id: 'r', name: 'Retail' }, { id: 't', name: 'Tracked' }, { id: 'p', name: 'In progress' }];
   const first = () => ({ id: '900', type: 15, available_tags: base });
   const post = () => ({ id: '700', parent_id: '900', applied_tags: ['r', 't'] });
   const answer = (status) => () => new Response('{"message":"x","code":0}', { status });
@@ -1034,7 +1034,7 @@ test('setStatus and fixAccepted report their forum read to onForum, as that read
   const setStatus = (status) => (d, onForum) => d.setStatus('700', status, undefined, { accepted: true, onForum });
   const fixAccepted = (d, onForum) => d.fixAccepted('700', true, { onForum });
   for (const [why, call, posts, forums, patch, seenWant, fails] of [
-    ['setStatus: the post already shows the status', setStatus('Triaged'), [post], [first], () => ({}), [3], false],
+    ['setStatus: the post already shows the status', setStatus('Tracked'), [post], [first], () => ({}), [3], false],
     ['setStatus: a move', setStatus('In progress'), [post, post], [first], () => ({}), [3], false],
     ['setStatus: the post read again answers 404', setStatus('In progress'), [post, answer(404)], [first], () => ({}), [3], true],
     ['setStatus: the write is refused', setStatus('In progress'), [post, post], [first], answer(403), [3], true],
