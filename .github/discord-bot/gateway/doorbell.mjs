@@ -1,6 +1,6 @@
 // The doorbell: an optional always-on program that holds one Discord gateway
-// connection and, a few seconds after each new thread, rings the Worker
-// (POST /doorbell) so the post's greeting and queue card go out at once
+// connection and, 12 seconds after each new thread, rings the Worker
+// (POST /doorbell) so the post's greeting and queue card go out then
 // instead of at the next minute's scan. The Worker decides what each thread
 // gets; the scan stays the backup for any ring that is missed or fails.
 // Node 22 or later (its built-in WebSocket), no packages. README, The doorbell.
