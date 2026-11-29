@@ -2,7 +2,7 @@
 // No network, no globals: everything here is covered by test/core.test.mjs.
 
 export const STATUS = {
-  triaged: 'Triaged',
+  triaged: 'Tracked',
   inProgress: 'In progress',
   fixed: 'Fixed, next update',
   shipped: 'Shipped',
@@ -13,7 +13,7 @@ export const STATUS_NAMES = Object.values(STATUS);
 // The staff checklist forum's status tags: finer close reasons than a
 // player's post.
 export const CHECKLIST = {
-  triaged: 'Triaged',
+  triaged: 'Tracked',
   inProgress: 'In progress',
   fixed: 'Fixed',
   shipped: 'Shipped',
@@ -535,7 +535,7 @@ export function currentStatus(applied, available, prefer = null) {
 }
 
 // The only post the sweep's Accepted-only write touches: a status move that
-// lands inside that write is then put back to Triaged alone, under the tag
+// lands inside that write is then put back to Tracked alone, under the tag
 // names last read.
 export const triagedAlone = (statuses) => statuses.length === 1 && statuses[0] === STATUS.triaged;
 

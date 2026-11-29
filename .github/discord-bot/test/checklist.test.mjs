@@ -105,7 +105,7 @@ test('CH4: the thread follows GitHub through a PR, its merge, a release, each cl
   for (const [reason, want] of [['completed', 'Done'], ['not_planned', "Won't fix"], ['duplicate', 'Duplicate']]) {
     Object.assign(w.issues.get(17), { state: 'open', state_reason: 'reopened' });
     await job(w, 'reopened');
-    assert.deepEqual([ckName(w, t), t.archived], [['Needs QA', 'Triaged'], false], `a reopen before ${reason}`);
+    assert.deepEqual([ckName(w, t), t.archived], [['Needs QA', 'Tracked'], false], `a reopen before ${reason}`);
     w.close(17, reason);
     await job(w, 'closed');
     assert.deepEqual([ckName(w, t), t.archived], [['Needs QA', want], true], reason);
@@ -119,10 +119,10 @@ test('CH4: Accepted follows the label on an open issue, only into a free slot, a
   const t = seed(w, 17, { applied_tags: ['c-tri'] });
   i.labels.add('accepted');
   await job(w, 'labeled', label);
-  assert.deepEqual(ckName(w, t), ['Triaged', 'Accepted'], 'labeled');
+  assert.deepEqual(ckName(w, t), ['Tracked', 'Accepted'], 'labeled');
   i.labels.delete('accepted');
   await job(w, 'unlabeled', label);
-  assert.deepEqual(ckName(w, t), ['Triaged'], 'unlabeled');
+  assert.deepEqual(ckName(w, t), ['Tracked'], 'unlabeled');
   i.labels.add('accepted');
   await job(w, 'labeled', label);
   w.close(17, 'not_planned');
@@ -135,13 +135,13 @@ test('CH4: Accepted follows the label on an open issue, only into a free slot, a
     u.issue(17).labels.add('Accepted');
     const s = seed(u, 17, { applied_tags: ['c-tri'] });
     await job(u, 'labeled', { extra: { label: { name: 'Accepted' } } });
-    assert.deepEqual(ckName(u, s), ['Triaged', 'Accepted'], 'the label in another letter case');
+    assert.deepEqual(ckName(u, s), ['Tracked', 'Accepted'], 'the label in another letter case');
     readThenWrite(u);
   }
 
   for (const [why, applied, labeled, forumLacks, line] of [
     ['no free slot for Accepted', ['c-staff', 'c-s2', 'c-s3', 'c-s4', 'c-tri'], true, null, /#17: no free tag slot for Accepted on the checklist thread/],
-    ['five staff tags and no status', ['c-staff', 'c-s2', 'c-s3', 'c-s4', 'c-s5'], false, null, /#17: no free tag slot for "Triaged" on the checklist thread/],
+    ['five staff tags and no status', ['c-staff', 'c-s2', 'c-s3', 'c-s4', 'c-s5'], false, null, /#17: no free tag slot for "Tracked" on the checklist thread/],
     ['a forum with no Accepted tag', ['c-tri'], true, 'Accepted', /#17: the checklist forum has no Accepted tag/],
   ]) {
     const v = world();
@@ -193,7 +193,7 @@ test('CH4: a tag staff add while the bot reads the forum is kept, and a record i
   v.record(17, checklistBody({ state: u.id, guildId: '800', since: v.clock, issueUrl: 'https://github.com/me/one/issues/17' }), 'someone');
   v.prs.set(5, { author_association: 'MEMBER', state: 'OPEN', closes: [17] });
   await pr(v, 5);
-  assert.deepEqual(ckName(v, u), ['Triaged'], 'a copied marker is not the bot\'s record');
+  assert.deepEqual(ckName(v, u), ['Tracked'], 'a copied marker is not the bot\'s record');
 
   // Staff put another thread's id in the marker while a run is under way:
   // the run writes nothing.
@@ -277,7 +277,7 @@ test('CH5: a staff reopen stays open until the issue closes again, and an archiv
   rec.body = checklistBody({ ...parseChecklist(rec), archived: `Won't fix:${closeId(w)}` });
   t.archived = true;
   await job(w, 'labeled', label);
-  assert.deepEqual([ckName(w, t), t.archived, recordOf(w).archived], [['Triaged'], false, null], 'the late archive is undone');
+  assert.deepEqual([ckName(w, t), t.archived, recordOf(w).archived], [['Tracked'], false, null], 'the late archive is undone');
   readThenWrite(w);
 });
 
@@ -472,7 +472,7 @@ test('CH2: the checklist job opens one thread for a filed issue, with its record
   assert.equal(ckThreads(w).length, 1);
   const t = ckThreads(w)[0];
   assert.equal(t.name, '#17 [KE][Retail][Bags] Bank *tab* icons');
-  assert.deepEqual(ckName(w, t), ['Triaged']);
+  assert.deepEqual(ckName(w, t), ['Tracked']);
   assert.equal(t.starter.content, [
     '**\\[KE\\]\\[Retail\\]\\[Bags\\] Bank \\*tab\\* icons**',
     'Issue: https://github.com/me/one/issues/17',
@@ -525,8 +525,8 @@ test('CH2: with the forum unset, a non-bot issue, a missing status tag or a refu
   {
     const w = world();
     w.issue(17);
-    w.ckForum.available_tags = w.ckForum.available_tags.filter((x) => x.name !== 'Triaged');
-    await assert.rejects(job(w), /checklist forum has no "Triaged" tag/);
+    w.ckForum.available_tags = w.ckForum.available_tags.filter((x) => x.name !== 'Tracked');
+    await assert.rejects(job(w), /checklist forum has no "Tracked" tag/);
     assert.equal(ckThreads(w).length, 0, 'a missing status tag');
   }
   {
@@ -575,7 +575,7 @@ test('CH2: every checklist job settles the whole thread, whatever event started 
     Object.assign(i, { state: 'open', state_reason: 'reopened' });
     i.labels.add('accepted');
     await job(w, 'labeled', label);
-    assert.deepEqual([ckName(w, t), t.archived], [['Triaged', 'Accepted'], false], 'a reopen whose job was dropped for a label\'s');
+    assert.deepEqual([ckName(w, t), t.archived], [['Tracked', 'Accepted'], false], 'a reopen whose job was dropped for a label\'s');
   }
   {
     const w = world();
@@ -741,13 +741,13 @@ test('CH8: report mode lists each checklist problem with its link and what staff
       + 'Then the next event opens a new thread\\. If you are not sure, leave the comment, and this line stays')],
     [23, new RegExp(`checklist archive owed \\(${discordLink(t23.id)}\\): the issue is Won't fix; a fix-mode sweep or the issue's next run archives it\\. If staff want it open, reply in it after that`)],
     [24, new RegExp(`checklist archive owed \\(${discordLink(t24.id)}\\)`)],
-    [25, new RegExp(`checklist archived for a close that no longer holds \\(${discordLink(t25.id)}\\): the issue is Triaged now`)],
+    [25, new RegExp(`checklist archived for a close that no longer holds \\(${discordLink(t25.id)}\\): the issue is Tracked now`)],
     [26, /staff checklist thread is gone \(https:\/\/github\.com\/me\/one\/issues\/26#issuecomment-\d+\): if it was deleted by mistake, delete that record comment and the issue's next event opens a new one/],
-    [27, new RegExp(`checklist tags Won't fix -> Triaged, Accepted, keeping 0 staff tag\\(s\\) \\(${discordLink(t27.id)}\\)`)],
+    [27, new RegExp(`checklist tags Won't fix -> Tracked, Accepted, keeping 0 staff tag\\(s\\) \\(${discordLink(t27.id)}\\)`)],
     [28, new RegExp(`no free tag slot for Accepted on the checklist thread \\(${discordLink(t28.id)}\\)`)],
     [30, new RegExp(`checklist archive owed \\(${discordLink(t30.id)}\\)`)],
-    [31, new RegExp(`checklist tags Triaged, Won't fix -> Triaged, Accepted, keeping 3 staff tag\\(s\\) \\(${discordLink(t31.id)}\\)`)],
-    [32, new RegExp(`no free tag slot for "Triaged" on the checklist thread \\(${discordLink(t32.id)}\\)`)],
+    [31, new RegExp(`checklist tags Tracked, Won't fix -> Tracked, Accepted, keeping 3 staff tag\\(s\\) \\(${discordLink(t31.id)}\\)`)],
+    [32, new RegExp(`no free tag slot for "Tracked" on the checklist thread \\(${discordLink(t32.id)}\\)`)],
   ]) assert.match(lineOf(out, n), re, `#${n}`);
   assert.doesNotMatch(lineOf(out, 26), /archive owed/, 'a gone thread gets its recovery, not a repair promise');
   assert.doesNotMatch(out.join('\n'), /Needs QA|\bS[2-5]\b/, 'no staff tag name reaches the log');
@@ -789,12 +789,12 @@ test('CH8: fix mode repairs tags and the archive, opens no thread, and posts no 
   const t30 = seed(w, 30, { applied_tags: ['c-wont'] }, old30);
   const out = [];
   await sweep(w, 'fix', out);
-  assert.equal(w.tagOf('717'), 'Triaged', 'the post is repaired');
+  assert.equal(w.tagOf('717'), 'Tracked', 'the post is repaired');
   assert.match(lineOf(out, 17), /no staff checklist thread/, 'and the missing thread listed');
   assert.equal(ckThreads(w).length, 3, 'no thread is opened');
   assert.equal(w.find('POST', /issues\/\d+\/comments$/).length, 0, 'no record or note is posted');
   assert.equal(recordOf(w, 23).archived, `Won't fix:${closeId(w, 23)}`, 'the archive key is saved');
-  assert.deepEqual([ckName(w, t27), t27.archived], [['Triaged', 'Accepted'], false], 'the tags are repaired');
+  assert.deepEqual([ckName(w, t27), t27.archived], [['Tracked', 'Accepted'], false], 'the tags are repaired');
   assert.deepEqual([t30.archived, recordOf(w, 30).archived], [true, `Won't fix:${closeId(w, 30)}`], 'a later close is archived and keyed');
 });
 
@@ -820,8 +820,8 @@ test('CH8: the sweep\'s checklist work stops at its time limit, a repair include
   await sweep(w, 'fix', out);
   assert.ok(out.includes("staff checklist not checked or not repaired for #17, #18, #19: this sweep's checklist work reached its 2 minutes, and a later sweep reaches them"), 'the issues left are named');
   assert.deepEqual([w.find('GET', threadUrl(t18.id)).length, w.find('GET', threadUrl(t19.id)).length], [0, 0], 'the issues left get no checklist call');
-  assert.equal(w.tagOf('719'), 'Triaged', 'a later post is still repaired');
-  assert.deepEqual(ckName(w, t17), ['Triaged', 'Accepted'], 'a repair does not start once the time is spent');
+  assert.equal(w.tagOf('719'), 'Tracked', 'a later post is still repaired');
+  assert.deepEqual(ckName(w, t17), ['Tracked', 'Accepted'], 'a repair does not start once the time is spent');
 });
 
 test('CH8: issues the sweep\'s checklist time leaves are reached on later days', async () => {
@@ -859,7 +859,7 @@ test('CH8: the post and the thread are swept apart, and every failure is kept', 
     const failure = out.filter((l) => l.startsWith('#17: ')).at(-1);
     if (postFails) assert.match(failure, /Discord post not read/, `${why}: the failure names the post`);
     if (threadFails) assert.match(failure, /staff checklist thread not read/, `${why}: and the thread`);
-    assert.equal(w.tagOf('717'), postFails ? 'Triaged' : 'Closed', `${why}: the post is repaired unless unread`);
+    assert.equal(w.tagOf('717'), postFails ? 'Tracked' : 'Closed', `${why}: the post is repaired unless unread`);
     assert.deepEqual([ckName(w, t), t.archived], [["Won't fix"], true], `${why}: the thread is repaired`);
   }
 });
@@ -910,7 +910,7 @@ test('CH8: a failed player-side step in fix mode stops the post\'s repair, never
     await assert.rejects(sweep(w, 'fix', out), /could not update issue\(s\) #17; see above/);
     assert.match(out.filter((l) => l.startsWith('#17: ')).at(-1), /message of .+ not read/);
     assert.deepEqual(ckName(w, t), ['In progress'], 'the thread is still repaired');
-    assert.equal(w.tagOf('717'), 'Triaged', 'and the post, due In progress, is not repaired after the failed read');
+    assert.equal(w.tagOf('717'), 'Tracked', 'and the post, due In progress, is not repaired after the failed read');
   }
 });
 
@@ -923,8 +923,8 @@ test('CH8: a checklist line alone never moves the post', async () => {
   w.hooks.push(['GET', threadUrl(t.id), async () => { w.prs.set(5, { author_association: 'MEMBER', state: 'OPEN', closes: [17] }); }]);
   const out = [];
   await sweep(w, 'fix', out);
-  assert.match(lineOf(out, 17), new RegExp(`checklist tags Triaged, Accepted -> Triaged, keeping 0 staff tag\\(s\\) \\(${discordLink(t.id)}\\)`));
-  assert.equal(w.tagOf('717'), 'Triaged');
+  assert.match(lineOf(out, 17), new RegExp(`checklist tags Tracked, Accepted -> Tracked, keeping 0 staff tag\\(s\\) \\(${discordLink(t.id)}\\)`));
+  assert.equal(w.tagOf('717'), 'Tracked');
 });
 
 test('AT10: a failed Accepted repair is reported at the end, and the issue\'s checklist repair still runs', async () => {
@@ -937,7 +937,7 @@ test('AT10: a failed Accepted repair is reported at the end, and the issue\'s ch
   await assert.rejects(sweep(w, 'fix', out), /#17/);
   assert.match(lineOf(out, 17), /post Accepted missing -> shown/);
   assert.match(out.join('\n'), /Discord PATCH \/channels\/717 -> 500/, 'the refused write is reported');
-  assert.deepEqual(ckName(w, t), ['Triaged', 'Accepted'], 'the checklist thread is still repaired');
+  assert.deepEqual(ckName(w, t), ['Tracked', 'Accepted'], 'the checklist thread is still repaired');
 });
 
 test('CH11: a CHECKLIST_FORUM_ID that is not a plain Discord id is a setup problem: a PR run moves the post and makes no checklist request; the checklist job fails', async () => {
@@ -1065,7 +1065,7 @@ test('CH10: a tag the checklist forum lacks is a setup problem in a status run a
   // line: the thread check names the wrong channel, as today.
   for (const [why, answer] of [
     ['a text channel', { id: '960', type: 0 }],
-    ['another forum, without the status tag and Accepted', { id: '960', type: 15, available_tags: [{ id: 'n-tri', name: 'Triaged' }] }],
+    ['another forum, without the status tag and Accepted', { id: '960', type: 15, available_tags: [{ id: 'n-tri', name: 'Tracked' }] }],
   ]) {
     const w = world();
     w.issue(17);
@@ -1093,9 +1093,9 @@ test('CH10: a tag the checklist forum lacks is a setup problem in a status run a
     const w = world();
     w.issue(17);
     seed(w, 17, { applied_tags: ['c-tri'] });
-    w.ckForum.available_tags = w.ckForum.available_tags.filter((x) => x.name !== 'Triaged');
+    w.ckForum.available_tags = w.ckForum.available_tags.filter((x) => x.name !== 'Tracked');
     const out = [];
-    await assert.rejects(job(w, 'reopened', { out }), /^Error: checklist thread not updated for #17: checklist forum has no "Triaged" tag$/);
+    await assert.rejects(job(w, 'reopened', { out }), /^Error: checklist thread not updated for #17: checklist forum has no "Tracked" tag$/);
     assert.deepEqual(out.filter((l) => l.startsWith('setup problem: ')), [], 'the checklist job collects no setup line');
   }
 });

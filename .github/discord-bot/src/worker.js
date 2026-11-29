@@ -52,7 +52,7 @@ const CALL_MS = 8000;
 const TAIL_MS = 5000;
 // Every KV wait has an end: a read or write is waited on for at most 1.5 s,
 // so a slow one cannot hold the filing, its lock, the player's receipt or
-// the moderator's result. After a create, the Triaged tag ends by 18 s and
+// the moderator's result. After a create, the Tracked tag ends by 18 s and
 // the player's receipt has its own end at 23 s, so a slow tag write cannot
 // use up the receipt's time. The queue card is marked after the lock's
 // release, by the release's own end.
@@ -999,7 +999,7 @@ export async function fileIssue(interaction, env, deps, t0 = Date.now()) {
     const teller = discordClient(env.DISCORD_BOT_TOKEN, timedFetch(deps.fetch, callMs, t0 + TRACKED_BY_MS));
     const notes = [];
     if (template.note) notes.push(template.note);
-    // Triaged goes only on a post with no status, as the post shows it just
+    // Tracked goes only on a post with no status, as the post shows it just
     // before the write: the issue's own `opened` run, and any later run, set
     // the status GitHub calls for, and this write must not take it back.
     const shown = new Error('the post already shows a status');

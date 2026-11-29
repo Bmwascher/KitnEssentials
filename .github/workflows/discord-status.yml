@@ -2,7 +2,7 @@ name: Discord status
 
 # Keeps each forum post the bot made in step with its GitHub issue: the
 # issue's state, the commit that closed it, the release tags, and its open PRs
-# decide the post's status tag (Triaged, In progress, Fixed, Shipped, Closed).
+# decide the post's status tag (Tracked, In progress, Fixed, Shipped, Closed).
 # Only touches issues labeled `from-discord`. Without the DISCORD_BOT_TOKEN
 # secret it skips while the repo has no issue the bot filed, and fails once it
 # has one. A setup problem (a forum missing a tag, Discord refusing the bot, a
@@ -13,7 +13,7 @@ name: Discord status
 # staff checklist thread per issue at the issue's own events, and PR and
 # release runs and the sweep keep its tags and archive in step.
 # An `accepted` label on an open issue shows an Accepted tag on its post, set
-# by the post's next status change or, on an active post showing Triaged
+# by the post's next status change or, on an active post showing Tracked
 # alone, a fix-mode sweep; an `accepted` label change starts no status job.
 # pull_request_target (not pull_request) so contributor PRs from forks still
 # update Discord; it runs this repo's own script and never checks out PR code.

@@ -192,9 +192,9 @@ export function discordClient(token, fetchImpl = fetch) {
       return { from, tags: p.tags, noRoom: !!p.noRoom, noAccepted: !!p.noAccepted };
     },
     // The sweep's Accepted-only write. It writes only on an active post that
-    // shows Triaged and no other status tag, at its first read and again just
+    // shows Tracked and no other status tag, at its first read and again just
     // before the write, and changes only the Accepted tag, so a status move
-    // that lands inside its last request is put back to Triaged alone. It
+    // that lands inside its last request is put back to Tracked alone. It
     // never sends `archived`.
     async fixAccepted(threadId, want, { onForum = () => {} } = {}) {
       const out = (r) => ({ wrote: false, noRoom: false, noAccepted: false, archived: false, refused: false, raced: false, ...r });

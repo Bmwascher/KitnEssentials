@@ -14,7 +14,7 @@ const CHECKLIST_FORUM = {
   type: 15,
   guild_id: GUILD,
   available_tags: [
-    { id: 'c-tri', name: 'Triaged' }, { id: 'c-prog', name: 'In progress' }, { id: 'c-fix', name: 'Fixed' },
+    { id: 'c-tri', name: 'Tracked' }, { id: 'c-prog', name: 'In progress' }, { id: 'c-fix', name: 'Fixed' },
     { id: 'c-ship', name: 'Shipped' }, { id: 'c-done', name: 'Done' }, { id: 'c-wont', name: "Won't fix" },
     { id: 'c-dup', name: 'Duplicate' }, { id: 'c-acc', name: 'Accepted' },
     { id: 'c-staff', name: 'Needs QA' }, { id: 'c-s2', name: 'S2' }, { id: 'c-s3', name: 'S3' }, { id: 'c-s4', name: 'S4' }, { id: 'c-s5', name: 'S5' },

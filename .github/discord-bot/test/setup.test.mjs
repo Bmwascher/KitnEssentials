@@ -49,7 +49,7 @@ test('ST1: configProblems names each broken setting as the code reads it, in one
     ['REPO_TAGS that is not JSON', { REPO_TAGS: '{"UI":' }, /^REPO_TAGS is not valid: set it to JSON like \{"UI":"UI"\} \(tag name to REPOS key\)\.$/],
     ['REPO_TAGS that is not an object of strings', { REPO_TAGS: '{"UI":1}' }, /^REPO_TAGS is not valid/],
     ['a REPO_TAGS value that is no REPOS key', { REPO_TAGS: '{"UI":"UI"}' }, /^REPO_TAGS tag "UI" names "UI", which is not a REPOS key\.$/],
-    ['a REPO_TAGS tag that is a status', { REPO_TAGS: '{"Triaged":"KE"}' }, /^REPO_TAGS tag "Triaged" is one of the bot's own tags \(a status or Accepted\), so it is not read as a repo tag: remove it\.$/],
+    ['a REPO_TAGS tag that is a status', { REPO_TAGS: '{"Tracked":"KE"}' }, /^REPO_TAGS tag "Tracked" is one of the bot's own tags \(a status or Accepted\), so it is not read as a repo tag: remove it\.$/],
     ['a REPO_TAGS name in two letter cases for two keys', { REPO_TAGS: '{"Kitn":"KE","kitn":"XX"}' }, /^REPO_TAGS names "Kitn" and "kitn", one tag in any letter case, for two keys, so neither is read: keep one\.$/],
     ['more than 25 usable REPOS keys', { REPOS: JSON.stringify(Object.fromEntries(Array.from({ length: 26 }, (_, i) => [`K${i}`, 'me/x']))), LOCK_REPO: 'me/x' },
       /^REPOS names 26 usable repos, and Send to GitHub's repo dropdown holds at most 25: remove some\.$/],

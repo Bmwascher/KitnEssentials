@@ -31,7 +31,7 @@ test('a post shows its name, forum, tag names, state and messages oldest first',
   assert.equal(text, [
     'Post 50: "Bars vanish"',
     '  forum: bugs (900)',
-    '  tags: Bug, Triaged',
+    '  tags: Bug, Tracked',
     '  archived: no, locked: yes',
     '  last 2 messages, oldest first:',
     '  2026-11-23 10:00:00 player: Bars vanish',
@@ -46,7 +46,7 @@ test('a forum lists only its own open posts, then archived ones', async () => {
   const text = await listForum(discordClient('t', world()), '900');
   assert.equal(text, [
     'Forum bugs (900): 1 open, 1 newest archived',
-    '  50 "Bars vanish" [Bug, Triaged]',
+    '  50 "Bars vanish" [Bug, Tracked]',
     '  49 "Bars vanish" [no tags] archived',
     '  older archived posts are not listed',
   ].join('\n'));
