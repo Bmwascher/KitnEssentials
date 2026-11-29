@@ -984,7 +984,7 @@ export async function fileIssue(interaction, env, deps, t0 = Date.now()) {
         messageId,
         threadUrl: `https://discord.com/channels/${interaction.guild_id}/${threadId}`,
         attachments: message.attachments,
-        templateLine: gaps.join(' · ') || null,
+        templateLine: gaps.join(' · '),
         type,
         client,
         check,

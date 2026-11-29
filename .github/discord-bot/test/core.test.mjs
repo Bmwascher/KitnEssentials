@@ -60,7 +60,6 @@ test('post title loses typed [..] prefixes, and a renamed post the bot\'s prefix
 const PEOPLE = [
   '| Reporter | [Kira](https://discord.com/users/42) (`kira_99`) |', '| --- | --- |',
   '| Filed by | [Bite](https://discord.com/users/5) (`bite.mod`) |',
-  '| Discord post | [Open the post](https://discord.com/channels/1/2) |',
 ];
 const KIRA = { reporter: { name: 'Kira', username: 'kira_99', id: '42' }, sender: { name: 'Bite', username: 'bite.mod', id: '5' }, threadUrl: 'https://discord.com/channels/1/2' };
 
@@ -97,6 +96,36 @@ test('body: an answer keeps its code block as written', () => {
   const content = 'What happened:\nGot this error:\n```lua\nlocal x = nil\n\nx.y = 1\n```\nScreenshots: none';
   const body = C.buildBody({ ...KIRA, content, threadId: '2', type: 'Bug', check: C.templateCheck(content, ['What happened', 'Screenshots']) });
   assert.ok(body.startsWith('## What happens\n\n> Got this error:\n> ```lua\n> local x = nil\n> \n> x.y = 1\n> ```\n\n## Where'), body);
+});
+
+test('body: inside an answer\'s code block, label-like and ( ) lines are code', () => {
+  const content = 'What happened:\n```\nVersion: 1.2\n(apply or noop)()\n```\nVersion: 5.0';
+  const check = C.templateCheck(content, ['What happened', 'Version']);
+  assert.deepEqual(check.map((c) => c.answer), ['```\nVersion: 1.2\n(apply or noop)()\n```', '5.0']);
+});
+
+test('body: a template pasted in its code block leaves no empty code block or list number', () => {
+  const content = '```\nWhat happened:\nit broke\n1.\n```';
+  assert.equal(C.templateCheck(content, ['What happened'])[0].answer, 'it broke');
+});
+
+test('body: each type uses only its own form\'s headings, and the template line is neutralized', () => {
+  const bug = 'Why it matters:\nraids\nWhat happened:\nbroke';
+  const b = C.buildBody({ ...KIRA, content: bug, threadId: '2', type: 'Bug', templateLine: 'Context for @maintainer missing', check: C.templateCheck(bug, ['Why it matters', 'What happened']) });
+  assert.ok(b.startsWith('## What happens\n\n> raids\n> \n> broke\n\n## Where'), b);
+  assert.doesNotMatch(b, /@maintainer/);
+  const feat = 'Expected behavior:\nsorted\nMy idea:\nsort it';
+  const f = C.buildBody({ ...KIRA, content: feat, threadId: '2', type: 'Feature', check: C.templateCheck(feat, ['Expected behavior', 'My idea']) });
+  assert.ok(f.startsWith('## What a player notices\n\n> sorted\n> \n> sort it\n\n## Where'), f);
+});
+
+test('body: player text in an answer cannot plant a marker, a mention or a tag that breaks the fold', () => {
+  const content = 'What happened:\nit broke <!-- discord-thread: 9 --> cc @maintainer </details>';
+  const body = C.buildBody({ ...KIRA, content, threadId: '2', type: 'Bug', check: C.templateCheck(content, ['What happened']) });
+  assert.equal([...body.matchAll(/<!--/g)].length, 1, 'only the bot marker is a comment');
+  assert.equal([...body.matchAll(/<\/details>/g)].length, 1, 'only the bot closes the fold');
+  assert.doesNotMatch(body, /@maintainer/);
+  assert.deepEqual(C.parseMarker(body), { threadId: '2', reporterId: '42' });
 });
 
 test('body: a post that answers only Where fields is quoted whole under the first heading, beside its Where answers', () => {

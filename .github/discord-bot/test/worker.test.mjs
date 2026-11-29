@@ -127,7 +127,7 @@ test('submitting files the issue, tags the post Triaged and tells the player', a
   assert.match(created.body, /> My bags overlap\n> after resize/);
   assert.match(created.body, /^\| Reporter \| \[Pat\]\(https:\/\/discord\.com\/users\/42\) \|\n/m);
   assert.match(created.body, /\n\| Filed by \| \[moddy\]\(https:\/\/discord\.com\/users\/5\) \(`moddy`\) \|\n/);
-  assert.match(created.body, /\n\| Discord post \| \[Open the post\]\(https:\/\/discord\.com\/channels\/1\/700\) \|\n/);
+  assert.match(created.body, /\nRetail · \[Discord post\]\(https:\/\/discord\.com\/channels\/1\/700\) · 1 attachment\(s\) there/);
   assert.match(created.body, /\n<!-- discord-message: 800 -->\n<!-- discord-thread: 700 reporter: 42 -->$/);
   assert.deepEqual(created.labels, ['from-discord', 'type: bug', 'client: retail', 'player-report']);
 

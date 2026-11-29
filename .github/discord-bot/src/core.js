@@ -468,24 +468,29 @@ export function movedBody(body, { guildId, newId, mover }) {
   return [...lines.slice(0, at), ...gap, ...added, ...(f ? lines.slice(f.end + 1) : [])].join('\n');
 }
 
-// The heading a template field's answer goes under, the hand-filed issue
-// forms' own; null for a screenshots field, which the attachment count covers.
-function sectionOf(field, type) {
-  if (/screenshot|image|visual/i.test(field)) return null;
-  if (/\bwhy\b|matters/i.test(field)) return 'Why';
-  if (/expect/i.test(field)) return 'Expected';
-  if (/step|reproduc|happen again/i.test(field)) return 'How it was found';
-  if (/version|updated|client|area|module|addon/i.test(field)) return 'Where';
-  return firstHeading(type);
-}
+const isShotField = (field) => /screenshot|image|visual/i.test(field);
 const firstHeading = (type) => (type === 'Feature' ? 'What a player notices' : 'What happens');
+const HEADINGS = { Bug: ['Expected', 'How it was found', 'Where'], Feature: ['Why', 'Where'] };
+
+// The heading a template field's answer goes under, the hand-filed issue
+// form's own for the type; null for a screenshots field, which the
+// attachment count covers. A heading the type's form lacks becomes the first.
+function sectionOf(field, type) {
+  if (isShotField(field)) return null;
+  const name = /\bwhy\b|matters/i.test(field) ? 'Why'
+    : /expect/i.test(field) ? 'Expected'
+      : /step|reproduc|happen again/i.test(field) ? 'How it was found'
+        : /version|updated|client|area|module|addon/i.test(field) ? 'Where' : null;
+  return (HEADINGS[type] || HEADINGS.Bug).includes(name) ? name : firstHeading(type);
+}
 const SECTION_ORDER = ['What happens', 'What a player notices', 'Expected', 'How it was found', 'Why', 'Where'];
 
 // `reporter` and `sender` are { name, username, id }, any part missing;
 // `check` is templateCheck's result; `copied` marks an issue filed from a
 // moved post's copy. The template's answers go under the issue forms'
-// headings and the whole post folds below them; with no answers the post is
-// the first section. Where's answers keep their labels, one per line.
+// headings and the whole post folds below them; with no answer outside Where
+// the post is the first section. Where's answers keep their labels, one line
+// each.
 export function buildBody({ content, reporter, sender, threadUrl, attachments, threadId, messageId, templateLine, type, client, check = [], copied = false }) {
   const sections = new Map();
   for (const c of check) {
@@ -504,12 +509,11 @@ export function buildBody({ content, reporter, sender, threadUrl, attachments, t
     attachments && attachments.length ? `${attachments.length} attachment(s) there (Discord image links expire)` : null].filter(Boolean);
   if (!sections.has('Where')) lines.push('## Where', '');
   lines.push(tail.join(' · '), '');
-  if (templateLine) lines.push(`Template check (advisory): ${templateLine}`, '');
+  if (templateLine) lines.push(`Template check (advisory): ${neutralize(templateLine)}`, '');
   if (answered) lines.push('<details><summary>Original post</summary>', '', quote(content), '', '</details>', '');
   lines.push(
     `| Reporter | ${personCell(reporter)} |`, '| --- | --- |',
-    `| Filed by | ${personCell(sender)} |`,
-    `| Discord post | [Open the post](${threadUrl}) |`, '',
+    `| Filed by | ${personCell(sender)} |`, '',
   );
   if (copied) lines.push(COPY_MARK);
   if (messageId) lines.push(`<!-- discord-message: ${messageId} -->`);
@@ -1064,21 +1068,37 @@ export function templateCheck(content, fields, attachments = 0) {
     labels.forEach((re, j) => { if (re.test(l) && (best < 0 || fields[j].length > fields[best].length)) best = j; });
     return best;
   };
+  // Lines inside a code block a player opened after the first label are code:
+  // a label-like or ( ) line there is no label and no hint. A fence before any
+  // label is the template's own, pasted with it, and is not.
+  const fence = (l) => /^(```|~~~)/.test(l.trim());
+  const code = [];
+  let open = false;
+  let seen = false;
+  for (const l of lines) {
+    if (!open && owner(l.trim()) >= 0) seen = true;
+    code.push(open);
+    if (fence(l) && (open || seen)) open = !open;
+  }
   return fields.map((field, k) => {
-    if (/screenshot|image|visual/i.test(field) && attachments > 0) return { field, state: 'present' };
-    const at = lines.findIndex((l) => owner(l.trim()) === k);
+    if (isShotField(field) && attachments > 0) return { field, state: 'present' };
+    const at = lines.findIndex((l, i) => !code[i] && owner(l.trim()) === k);
     if (at < 0) return { field, state: 'unsure' };
+    // The answer as typed, code marks and blank lines kept.
     const rest = [lines[at].trim().replace(labels[k], '').trim()];
+    const kept = isParenHint(rest[0]) ? [] : [rest[0]];
     for (let i = at + 1; i < lines.length; i++) {
-      if (labels.some((re) => re.test(lines[i].trim()))) break;
+      const t = lines[i].trim();
+      if (!code[i] && labels.some((re) => re.test(t))) break;
       rest.push(lines[i]);
+      if (code[i] || fence(t) || !isParenHint(t)) kept.push(lines[i]);
     }
     if (!rest.some((l) => l.trim() && !isHint(l.trim()))) return { field, state: 'missing' };
-    // The answer as typed, code marks and blank lines kept; hints and the
-    // blank lines around it dropped.
-    const kept = rest.filter((l) => !isParenHint(l.trim()));
-    while (kept.length && !kept[0].trim()) kept.shift();
-    while (kept.length && !kept[kept.length - 1].trim()) kept.pop();
+    // A template pasted in a code block leaves its closing fence, unpaired,
+    // after the last answer.
+    if (kept.filter(fence).length % 2) kept.splice(kept.findLastIndex(fence), 1);
+    while (!kept[0].trim()) kept.shift();
+    while (!kept[kept.length - 1].trim() || /^\d+\.\s*$/.test(kept[kept.length - 1].trim())) kept.pop();
     return { field, state: 'present', answer: kept.join('\n') };
   });
 }
