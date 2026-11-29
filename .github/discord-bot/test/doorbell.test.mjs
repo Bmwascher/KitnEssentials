@@ -115,6 +115,8 @@ test('a ring logs the status alone, cancels the answer unread, and logs a failur
     await r.advance(RING_DELAY_MS);
     assert.deepEqual(r.lines.filter((l) => l.startsWith('ring')), [line]);
     if (res) assert.deepEqual(res.seen, { pulled: false, canceled: true }, 'canceled, never read');
+    await r.advance(10 * 60000);
+    assert.equal(r.rings.length, 1, `${line}: never retried`);
   }
 });
 
@@ -187,6 +189,8 @@ test('a heartbeat request is answered at once, also between a heartbeat and its 
   s.deliver({ op: 1 });
   assert.equal(r.beats(s).length, before + 1);
   s.deliver({ op: 11 });
+  // After the answer too: a request never makes the next heartbeat look unanswered.
+  s.deliver({ op: 1 });
   await r.advance(INTERVAL);
   assert.equal(r.sockets.length, 1, 'still up through the next heartbeat');
 });

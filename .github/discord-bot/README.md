@@ -995,6 +995,8 @@ checklist job, run alongside.
 
 ## Known limits
 
+Accepted on purpose; each line says how you would notice it.
+
 - The doorbell down or reconnecting (at most one connection every 2 minutes)
   leaves new posts to the scan. While `DOORBELL_SECRET` is set, a post
   becomes the scan's at 30 seconds old, and the scan then takes up what it
@@ -1023,8 +1025,6 @@ checklist job, run alongside.
   for the scan` and nothing else follows; from the scan (a ring still running
   when its post is 30 seconds old), it is saved as the scan's last problem,
   which the next daily alert can show. Nothing is sent twice.
-
-Accepted on purpose; each line says how you would notice it.
 
 - The bot trusts its own KV records (`thread:`, `issue:`, `movedfrom:`,
   `movedto:`, `scan:` and `daily:named`) to hold what it wrote. A record
@@ -1184,8 +1184,10 @@ Accepted on purpose; each line says how you would notice it.
   the broken comment or mend it as the bot wrote it.
 - A Discord link in a PR to a post whose issue carries the label in another
   letter case (`From-Discord`) gets a merge-plan line too.
+- A post can rarely get two greetings when two scans overlap (a scan that runs
+  longer than a minute).
 - A queue card can stay live on a filed post, or a post can get two cards:
-  a card send whose answer was lost and that has since
+  two overlapping scans, a card send whose answer was lost and that has since
   scrolled past the queue channel's last 100 messages, a card posted while
   its post was being filed, a post archived, locked or deleted in the moment
   between the scan's read of it and its card, or a failed card edit. Nothing
@@ -1673,14 +1675,20 @@ failed, as for a post deleted at once; its log says why); `ring <id> failed`
 dropped; it reconnects at most once every 2 minutes, and the scan covers new
 posts meanwhile).
 
-**Trial on a PC.** Set the Worker secret and deploy. Then, in `gateway/`:
+**Trial on a PC.** Set the Worker secret and deploy. Then, in `gateway/`,
+set the three variables (the token and the secret are typed at a prompt, so
+neither lands in the shell's history) and start it. PowerShell:
 
-    $env:DISCORD_BOT_TOKEN="<the test bot's token>"; $env:WORKER_URL="<the URL npm run deploy printed>"; $env:DOORBELL_SECRET="<the secret>"; node doorbell.mjs
+    $env:DISCORD_BOT_TOKEN = Read-Host -MaskInput 'test bot token'
+    $env:DOORBELL_SECRET = Read-Host -MaskInput 'doorbell secret'
+    $env:WORKER_URL = '<the URL npm run deploy printed>'
+    node doorbell.mjs
 
-(bash: `DISCORD_BOT_TOKEN=... WORKER_URL=... DOORBELL_SECRET=... node doorbell.mjs`).
+bash: `read -rsp 'token: ' DISCORD_BOT_TOKEN; read -rsp 'secret: ' DOORBELL_SECRET; export DISCORD_BOT_TOKEN DOORBELL_SECRET WORKER_URL='<the URL>'; node doorbell.mjs`.
 Wait for `ready as`, post in a test forum, and check the greeting and the
-card arrive within about 20 seconds (`trial-check.mjs` runs from this
-folder in a second shell while the doorbell keeps running). Ctrl+C stops it,
+card arrive within about 20 seconds: `node scripts/trial-check.mjs <post id>`
+runs from `.github/discord-bot/` in a second shell while the doorbell keeps
+running. Ctrl+C stops it,
 and the scan takes over. A change to `doorbell.mjs` takes effect only once
 it is stopped and started again.
 

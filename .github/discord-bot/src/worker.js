@@ -1,7 +1,8 @@
-// Cloudflare Worker that answers Discord interactions over HTTP. An optional
-// doorbell program (gateway/) rings it when a post is made. Two ways in, one form: the "Send to GitHub" button on
-// a post's card in the staff queue channel (approved roles), or right-click a
-// post > Apps > "Send to GitHub" (moderators). A press on a post already
+// Cloudflare Worker that answers Discord interactions over HTTP. Two ways in,
+// one form: the "Send to GitHub" button on a post's card in the staff queue
+// channel (approved roles), or right-click a post > Apps > "Send to GitHub"
+// (moderators). An optional doorbell program (gateway/) also rings it when a
+// post is made, for that post's greeting and card. A press on a post already
 // filed answers "Already tracked" instead of opening the form. Submitting the
 // form files the issue and replies to the filed message in the post.
 import {
