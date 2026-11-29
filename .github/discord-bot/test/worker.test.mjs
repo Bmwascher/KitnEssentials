@@ -139,7 +139,7 @@ test('submitting files the issue, tags the post Triaged and tells the player', a
   assert.match(f.find('PATCH', /\/webhooks\/app\/itok/)[0].body.content, /Created ONE #17/);
 });
 
-test('a feature filing carries player-report and the plain receipt', async () => {
+test('a feature filing carries player-report and the same receipt as a bug', async () => {
   let created;
   const f = fakeFetch(discordRoutes(githubRoutes([], [
     ['POST', /api\.github\.com\/repos\/me\/test-one\/issues$/, (b) => { created = b; return { number: 17, html_url: 'https://github.com/me/test-one/issues/17' }; }],
