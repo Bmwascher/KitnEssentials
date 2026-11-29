@@ -97,7 +97,7 @@ test('a new thread rings the Worker once, 12 seconds later, with the secret and 
   const [{ url, init }] = r.rings;
   assert.equal(url, 'https://bot.example/doorbell');
   assert.deepEqual([init.method, init.headers.Authorization, JSON.parse(init.body)], ['POST', 'Bearer sec-456', { post: '1234567890' }]);
-  // A redirect (an http:// WORKER_URL, say) would turn the POST into a GET
+  // A redirect (a URL that moved, or a proxy in front) would turn the POST into a GET
   // that answers 200: it is logged as its own status, never followed.
   assert.equal(init.redirect, 'manual');
 });
