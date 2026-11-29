@@ -973,7 +973,8 @@ test('while the doorbell is set up the scan leaves a post under 30 seconds old t
     await scan(env, { fetch: f, now: () => at, log: () => {} });
     assert.equal(f.find('POST', /\/messages$/).length > 0, greetedFirst, `secret ${JSON.stringify(secret)}`);
     if (!greetedFirst) {
-      assert.equal((stateOf(kv).through || {})['900'], undefined, 'the mark stays behind it');
+      assert.equal((stateOf(kv).through || {})['900'], undefined, 'the marks stay behind it');
+      assert.equal((stateOf(kv).greeted || {})['900'], undefined);
       await scan(env, { fetch: f, now: () => at + 60000, log: () => {} });
       assert.deepEqual(f.find('POST', /\/messages$/).map((c) => c.url.split('/').at(-2)), [post]);
     }

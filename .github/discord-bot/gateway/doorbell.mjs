@@ -24,6 +24,12 @@ export function start(env, deps) {
     deps.exit(1);
     return;
   }
+  // The secret travels in a header: never over plain http.
+  if (!env.WORKER_URL.startsWith('https://')) {
+    (deps.log || console.log)('doorbell: not started, WORKER_URL must start with https://');
+    deps.exit(1);
+    return;
+  }
   doorbell(env, deps);
 }
 

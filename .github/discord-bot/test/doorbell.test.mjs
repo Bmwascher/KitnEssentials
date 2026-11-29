@@ -66,6 +66,15 @@ test('the doorbell names each variable it lacks and exits 1, connecting nothing'
   assert.equal(r.sockets.length, 0);
 });
 
+test('the doorbell will not send its secret over plain http', () => {
+  const r = rig();
+  let code = null;
+  start({ ...ENV, WORKER_URL: 'http://bot.example' }, { ...r.deps, exit: (c) => { code = c; } });
+  assert.equal(code, 1);
+  assert.deepEqual(r.lines, ['doorbell: not started, WORKER_URL must start with https://']);
+  assert.equal(r.sockets.length, 0);
+});
+
 test('it identifies with the GUILDS intent alone and no presence, and says when it is ready', async () => {
   const r = rig();
   start(ENV, { ...r.deps, exit: () => assert.fail('no exit') });
