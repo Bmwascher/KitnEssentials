@@ -364,11 +364,11 @@ heading by words in its label (why or matters; expect; step, reproduce or
 happen again; version, updated, client, area, module or addon; screenshot
 fields are left to the attachment count); a field whose heading the type's
 form lacks, or that matches none, goes under the first heading. An answer
-outside *Where* keeps its code blocks and blank lines as typed, and a
-label-like line inside a code block is code. The template check follows
+outside *Where* keeps its blank lines as typed. The template check follows
 when a field is missing or unsure, then the whole post, folded under
-"Original post". A post with no answer outside *Where* is quoted whole
-under the first heading, with no fold. A small table comes last: the
+"Original post". A post with no answer outside *Where*, or with any code
+block (a block's lines can look like labels), is quoted whole under the
+first heading, with no fold. A small table comes last: the
 reporter and the moderator who filed it, each as their server name linked
 to their Discord profile, with their username (a webhook's post shows its
 name alone). The issue keeps those names, usernames and Discord ids as they

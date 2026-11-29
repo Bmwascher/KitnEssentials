@@ -92,16 +92,19 @@ test('body: a feature\'s answers go under the Feature form headings', () => {
   ].join('\n'));
 });
 
-test('body: an answer keeps its code block as written', () => {
-  const content = 'What happened:\nGot this error:\n```lua\nlocal x = nil\n\nx.y = 1\n```\nScreenshots: none';
-  const body = C.buildBody({ ...KIRA, content, threadId: '2', type: 'Bug', check: C.templateCheck(content, ['What happened', 'Screenshots']) });
-  assert.ok(body.startsWith('## What happens\n\n> Got this error:\n> ```lua\n> local x = nil\n> \n> x.y = 1\n> ```\n\n## Where'), body);
+test('body: a post with a code block is quoted whole, unsorted, with no fold', () => {
+  for (const content of ['What happened:\n```\nVersion: 1.2\n(apply or noop)()\n```\nVersion: 5.0', 'What happened:\n~~~\nWhat you expected:\nit works']) {
+    const body = C.buildBody({ ...KIRA, content, threadId: '2', type: 'Bug', client: 'Retail',
+      check: C.templateCheck(content, ['What happened', 'Version', 'What you expected']) });
+    assert.ok(body.startsWith('## What happens\n\n> What happened:\n'), body);
+    assert.match(body, /\n\n## Where\n\nRetail · \[Discord post\]/, content);
+    assert.doesNotMatch(body, /<details>|## Expected/, content);
+  }
 });
 
-test('body: inside an answer\'s code block, label-like and ( ) lines are code', () => {
-  const content = 'What happened:\n```\nVersion: 1.2\n(apply or noop)()\n```\nVersion: 5.0';
-  const check = C.templateCheck(content, ['What happened', 'Version']);
-  assert.deepEqual(check.map((c) => c.answer), ['```\nVersion: 1.2\n(apply or noop)()\n```', '5.0']);
+test('body: a template label that opens a code block cannot carry text past the neutralizing', () => {
+  const body = C.buildBody({ ...KIRA, content: 'x', threadId: '2', type: 'Bug', templateLine: '```\n@maintainer <b> missing' });
+  assert.match(body, /^Template check \(advisory\): \\`\\`\\` @​maintainer &lt;b> missing$/m);
 });
 
 test('body: a template pasted in its code block leaves no empty code block or list number', () => {

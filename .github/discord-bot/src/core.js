@@ -493,11 +493,13 @@ const SECTION_ORDER = ['What happens', 'What a player notices', 'Expected', 'How
 // each.
 export function buildBody({ content, reporter, sender, threadUrl, attachments, threadId, messageId, templateLine, type, client, check = [], copied = false }) {
   const sections = new Map();
-  for (const c of check) {
+  // A post with a code block is not sorted: a block's lines can look like
+  // labels or hints.
+  for (const c of /```|~~~/.test(String(content || '')) ? [] : check) {
     const name = c.answer && sectionOf(c.field, type);
     if (!name) continue;
     if (!sections.has(name)) sections.set(name, []);
-    sections.get(name).push(name === 'Where' ? `${c.field}: ${c.answer.replace(/\n/g, ' ')}` : c.answer);
+    sections.get(name).push(name === 'Where' ? `${c.field}: ${oneLine(c.answer)}` : c.answer);
   }
   const answered = [...sections.keys()].some((k) => k !== 'Where');
   if (!answered) sections.set(firstHeading(type), [content]);
@@ -509,7 +511,7 @@ export function buildBody({ content, reporter, sender, threadUrl, attachments, t
     attachments && attachments.length ? `${attachments.length} attachment(s) there (Discord image links expire)` : null].filter(Boolean);
   if (!sections.has('Where')) lines.push('## Where', '');
   lines.push(tail.join(' · '), '');
-  if (templateLine) lines.push(`Template check (advisory): ${neutralize(templateLine)}`, '');
+  if (templateLine) lines.push(neutralize(`Template check (advisory): ${oneLine(templateLine)}`), '');
   if (answered) lines.push('<details><summary>Original post</summary>', '', quote(content), '', '</details>', '');
   lines.push(
     `| Reporter | ${personCell(reporter)} |`, '| --- | --- |',
@@ -1049,8 +1051,7 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Not an answer: a hint in ( ), inside any * marks (a bold label's hint
 // copied as it is), a bare list number, or code-block marks (a template
 // pasted with its ``` lines).
-const isParenHint = (s) => /^\**\s*\(.*\)\s*\**$/.test(s);
-const isHint = (s) => isParenHint(s) || /^\d+\.\s*$/.test(s) || /^`+\w*$/.test(s);
+const isHint = (s) => /^\**\s*\(.*\)\s*\**$/.test(s) || /^\d+\.\s*$/.test(s) || /^`+\w*$/.test(s);
 
 // Advisory check of a post against its template: for each field, "present"
 // (labeled and answered), "missing" (labeled, left empty) or "unsure" (no
@@ -1068,37 +1069,20 @@ export function templateCheck(content, fields, attachments = 0) {
     labels.forEach((re, j) => { if (re.test(l) && (best < 0 || fields[j].length > fields[best].length)) best = j; });
     return best;
   };
-  // Lines inside a code block a player opened after the first label are code:
-  // a label-like or ( ) line there is no label and no hint. A fence before any
-  // label is the template's own, pasted with it, and is not.
-  const fence = (l) => /^(```|~~~)/.test(l.trim());
-  const code = [];
-  let open = false;
-  let seen = false;
-  for (const l of lines) {
-    if (!open && owner(l.trim()) >= 0) seen = true;
-    code.push(open);
-    if (fence(l) && (open || seen)) open = !open;
-  }
   return fields.map((field, k) => {
     if (isShotField(field) && attachments > 0) return { field, state: 'present' };
-    const at = lines.findIndex((l, i) => !code[i] && owner(l.trim()) === k);
+    const at = lines.findIndex((l) => owner(l.trim()) === k);
     if (at < 0) return { field, state: 'unsure' };
-    // The answer as typed, code marks and blank lines kept.
     const rest = [lines[at].trim().replace(labels[k], '').trim()];
-    const kept = isParenHint(rest[0]) ? [] : [rest[0]];
     for (let i = at + 1; i < lines.length; i++) {
-      const t = lines[i].trim();
-      if (!code[i] && labels.some((re) => re.test(t))) break;
+      if (labels.some((re) => re.test(lines[i].trim()))) break;
       rest.push(lines[i]);
-      if (code[i] || fence(t) || !isParenHint(t)) kept.push(lines[i]);
     }
-    if (!rest.some((l) => l.trim() && !isHint(l.trim()))) return { field, state: 'missing' };
-    // A template pasted in a code block leaves its closing fence, unpaired,
-    // after the last answer.
-    if (kept.filter(fence).length % 2) kept.splice(kept.findLastIndex(fence), 1);
+    // The answer as typed, hints and the blank lines around it dropped.
+    const kept = rest.filter((l) => !l.trim() || !isHint(l.trim()));
+    if (!kept.some((l) => l.trim())) return { field, state: 'missing' };
     while (!kept[0].trim()) kept.shift();
-    while (!kept[kept.length - 1].trim() || /^\d+\.\s*$/.test(kept[kept.length - 1].trim())) kept.pop();
+    while (!kept[kept.length - 1].trim()) kept.pop();
     return { field, state: 'present', answer: kept.join('\n') };
   });
 }
