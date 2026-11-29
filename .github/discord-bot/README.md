@@ -536,13 +536,13 @@ after; one someone deletes is made again at the next move. The player sees:
   its issue's new title while renaming is on), its first message's text and
   files, under their server name and avatar with Discord's APP badge. Only
   the first message is copied, not the conversation;
-- the bot's message in it, "Moved here from <old post> by @mover. First
+- the bot's message in it, "Moved here from <old post> by @mover (`username`). First
   posted by @player.", which pings them;
-- the old post: "This post moved to <new post> (moved by @mover).", then
+- the old post: "This post moved to <new post> (moved by @mover (`username`)).", then
   locked and archived. It stays readable.
 
 The new post gets no greeting. The old post's queue card is edited to show
-the new post, with its buttons and "Moved by @mover" (a filed post's shows
+the new post, with its buttons and "Moved by @mover (`username`)" (a filed post's shows
 "Filed as KEY #n" instead); a post with no card
 yet, or whose card Discord will not edit, gets a new card for the new post.
 
