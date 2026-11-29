@@ -375,12 +375,12 @@ alone). The issue keeps those names, usernames and Discord ids as they were
 at filing; a maintainer removes them by editing the issue. Two hidden lines
 after the table name the filed message and the post; leave them in place.
 They stand together where the bot wrote them: at the end, unless a
-maintainer added a note below them, which then follows them. An issue filed from a moved post's
-copy has three: the first marks the copy, so status messages @mention the
-reporter (see Moving a post). Each move of a filed post adds a visible line
-directly above the hidden lines, "Moved to (the new post) by (moderator).",
-oldest first, each linking the post that move made, and rewrites the hidden
-lines to name the new post.
+maintainer added a note below them, which then follows them. An issue filed
+from a moved post's copy has three: the first marks the copy, so status
+messages @mention the reporter (see Moving a post). Each move of a filed
+post adds a visible line directly above the hidden lines, "Moved to (the
+new post) by (moderator).", oldest first, each linking the post that move
+made, and rewrites the hidden lines to name the new post.
 
 Each new issue gets the labels `from-discord`, its `type:` and `client:`
 labels, and `player-report` (came from a player, not reproduced yet). The
@@ -836,17 +836,17 @@ The fields come from, in order:
    `{"111":{"client":"Retail","type":"Bug","template":"https://discord.com/channels/1/222/333"}}`.
    The labels are the lines of the message's first code block (or of the
    whole message, when it has none) that hold one to eight words and a colon.
-   A label may use letters, digits, spaces, `'`, `/`, `&`, `-`, `_` and `*` marks
-   (such as `**` bold), and may carry a `?` or a ( ) part before its colon and
-   one ( ) hint after it, which its name drops: `Updated addons outside of
-   game? (Yes/No):` is the label "Updated addons outside of game". A label
-   marked with the word `(optional)`, such as `Screenshots (optional):`, is
-   never reported as a gap. Text on a code block's opening line, after the
-   backticks, is a label line too, unless it is one plain language word such
-   as `yaml`. A line with other text after its colon, such as `Note: only in
-   raids`, is no label. Edit the pinned message and the next filing
-   checks against the new labels, with no redeploy. The message is read at
-   each filing and never stored.
+   A label may use letters, digits, spaces, `'` or `’`, `/`, `&`, `-`, `_` and
+   `*` marks (such as `**` bold), and may carry a `?` or a ( ) part before its
+   colon and one ( ) hint after it, which its name drops: `Updated addons
+   outside of game? (Yes/No):` is the label "Updated addons outside of game".
+   A label marked with the word `(optional)`, such as `Screenshots
+   (optional):`, is never reported as a gap. Text on a code block's opening
+   line, after the backticks, is a label line too, unless it is one plain
+   language word such as `yaml`. A line with other text after its colon, such
+   as `Note: only in raids`, is no label. Edit the pinned message and the next
+   filing checks against the new labels, with no redeploy. The message is read
+   at each filing and never stored.
 2. Otherwise `TEMPLATES`, when it is set. List every label of the template
    there: a label left out reads as part of the answer above it.
 3. Otherwise the published templates: a bug's Addon version, UI version,

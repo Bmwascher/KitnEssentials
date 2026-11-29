@@ -521,6 +521,7 @@ test('a template message gives the label lines of its code block, or of the whol
     // Only the word "optional" marks a label optional.
     ['```\nScreenshots (nonoptional):\n```', req('Screenshots')],
     ['```\nNote: only in raids\n```', []],
+    ['```\nDetailed Description & Reasoning:\nQ&A:\nWhat you’d expect:\n```', req('Detailed Description & Reasoning', 'Q&A', 'What you’d expect')],
     [PINNED, req('Addon Version', 'UI Version', 'Updated addons outside of game', 'Issue Details', 'Steps to Reproduce', 'Supporting Screenshots')],
   ]) assert.deepEqual(C.templateLabels(content), want, content);
 });
