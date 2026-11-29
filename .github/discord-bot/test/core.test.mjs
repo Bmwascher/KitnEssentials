@@ -57,17 +57,114 @@ test('post title loses typed [..] prefixes, and a renamed post the bot\'s prefix
   assert.equal(C.cleanPostTitle('[Bug] Bags \u202Ebroken'), 'Bags broken');
 });
 
-test('body: a table names both people, then the quoted report, with the hidden lines last', () => {
-  const body = C.buildBody({ content: 'line one\nline two', reporter: { name: 'Kira', username: 'kira_99', id: '42' },
-    sender: { name: 'Bite', username: 'bite.mod', id: '5' }, threadUrl: 'https://discord.com/channels/1/2', attachments: [{}],
-    threadId: '2', messageId: '800', templateLine: 'Area missing' });
+const PEOPLE = [
+  '| Reporter | [Kira](https://discord.com/users/42) (`kira_99`) |', '| --- | --- |',
+  '| Filed by | [Bite](https://discord.com/users/5) (`bite.mod`) |',
+];
+const KIRA = { reporter: { name: 'Kira', username: 'kira_99', id: '42' }, sender: { name: 'Bite', username: 'bite.mod', id: '5' }, threadUrl: 'https://discord.com/channels/1/2' };
+
+test('body: template answers go under the Bug form headings, the post folds below, then the people and the hidden lines', () => {
+  const content = 'AES Version: 5.0.113\nAUI Version: 30.2\nUpdated addons outside of game? (Yes/No): Yes\nIssue Details: The bank tabs overlap.\nWhat you expected:\nThey stay apart.\nSteps to Reproduce: Open the bank.\nSupporting Screenshots:';
+  const fields = ['AES Version', 'AUI Version', 'Updated addons outside of game', 'Issue Details', 'What you expected', 'Steps to Reproduce', 'Supporting Screenshots'];
+  const body = C.buildBody({ ...KIRA, content, attachments: [{}], threadId: '2', messageId: '800', type: 'Bug', client: 'Retail',
+    check: C.templateCheck(content, fields, 1) });
   assert.equal(body, [
-    '| Reporter | [Kira](https://discord.com/users/42) (`kira_99`) |', '| --- | --- |',
-    '| Filed by | [Bite](https://discord.com/users/5) (`bite.mod`) |',
-    '| Discord post | [Open the post](https://discord.com/channels/1/2) |',
-    '', '## Report', '', '> line one', '> line two',
-    '', '1 attachment(s) on the Discord post (open the post to see them; Discord image links expire).',
-    '', 'Template check (advisory): Area missing',
+    '## What happens', '', '> The bank tabs overlap.',
+    '', '## Expected', '', '> They stay apart.',
+    '', '## How it was found', '', '> Open the bank.',
+    '', '## Where', '', '> AES Version: 5.0.113', '> AUI Version: 30.2', '> Updated addons outside of game: Yes',
+    '', 'Retail · [Discord post](https://discord.com/channels/1/2) · 1 attachment(s) there (Discord image links expire)',
+    '', '<details><summary>Original post</summary>', '', ...content.split('\n').map((l) => `> ${l}`), '', '</details>',
+    '', ...PEOPLE,
+    '', '<!-- discord-message: 800 -->', '<!-- discord-thread: 2 reporter: 42 -->',
+  ].join('\n'));
+  assert.deepEqual(C.parseMarker(body), { threadId: '2', reporterId: '42' });
+});
+
+test('body: a feature\'s answers go under the Feature form headings', () => {
+  const content = 'Area: Bags\nMy idea or feedback:\nSort by color.\nWhy it matters:\nFaster to find things.\nScreenshots: none';
+  const body = C.buildBody({ ...KIRA, content, threadId: '2', type: 'Feature', client: 'All',
+    check: C.templateCheck(content, C.DEFAULT_TEMPLATES.Feature) });
+  assert.equal(body.split('\n<details>')[0], [
+    '## What a player notices', '', '> Sort by color.',
+    '', '## Why', '', '> Faster to find things.',
+    '', '## Where', '', '> Area: Bags', '', 'All · [Discord post](https://discord.com/channels/1/2)', '',
+  ].join('\n'));
+});
+
+test('body: a field naming two headings goes under the first its form has', () => {
+  const content = 'Issue Details:\nit broke\nExpected behavior and reasoning:\nit works';
+  const body = C.buildBody({ ...KIRA, content, threadId: '2', type: 'Bug', check: C.templateCheck(content, ['Issue Details', 'Expected behavior and reasoning']) });
+  assert.match(body, /## What happens\n\n> it broke\n\n## Expected\n\n> it works\n/);
+});
+
+test('body: a pinned label with an & is a field, and a reasoning field goes under Why', () => {
+  const pinned = 'Category / Area of UI:\nSummary of Suggestion:\nDetailed Description & Reasoning:\n(Explain how this would work)\nVisual Examples / Mockups (Optional):';
+  const fields = C.templateLabels(pinned).map((l) => l.name);
+  const content = 'Category / Area of UI:\nInstaller\n\nSummary of Suggestion:\nAdd restore points\n\nDetailed Description & Reasoning:\n(Explain how this would work)\nRevert an update';
+  const body = C.buildBody({ ...KIRA, content, threadId: '2', type: 'Feature', client: 'All', check: C.templateCheck(content, fields) });
+  assert.equal(body.split('\n<details>')[0], [
+    '## What a player notices', '', '> Add restore points',
+    '', '## Why', '', '> Revert an update',
+    '', '## Where', '', '> Category / Area of UI: Installer', '', 'All · [Discord post](https://discord.com/channels/1/2)', '',
+  ].join('\n'));
+});
+
+test('body: a post with a code block is quoted whole, unsorted, with no fold', () => {
+  for (const content of ['What happened:\n```\nVersion: 1.2\n(apply or noop)()\n```\nVersion: 5.0', 'What happened:\n~~~\nWhat you expected:\nit works']) {
+    const body = C.buildBody({ ...KIRA, content, threadId: '2', type: 'Bug', client: 'Retail',
+      check: C.templateCheck(content, ['What happened', 'Version', 'What you expected']) });
+    assert.ok(body.startsWith('## What happens\n\n> What happened:\n'), body);
+    assert.match(body, /\n\n## Where\n\nRetail · \[Discord post\]/, content);
+    assert.doesNotMatch(body, /<details>|## Expected/, content);
+    for (const l of content.split('\n').filter((x) => !/^(```|~~~)/.test(x))) assert.ok(body.includes(`\n> ${l}\n`), l);
+  }
+});
+
+test('body: a template label that opens a code block cannot carry text past the neutralizing', () => {
+  const body = C.buildBody({ ...KIRA, content: 'x', threadId: '2', type: 'Bug', templateLine: '```\n@maintainer <b> missing' });
+  assert.match(body, /^Template check \(advisory\): \\`\\`\\` @​maintainer &lt;b> missing$/m);
+});
+
+test('templateCheck: a code fence and a bare list number are not part of the answer', () => {
+  const content = '```\nWhat happened:\nit broke\n1.\n```';
+  assert.equal(C.templateCheck(content, ['What happened'])[0].answer, 'it broke');
+});
+
+test('body: each type uses only its own form\'s headings, and the template line is neutralized', () => {
+  const bug = 'Why it matters:\nraids\nWhat happened:\nbroke';
+  const b = C.buildBody({ ...KIRA, content: bug, threadId: '2', type: 'Bug', templateLine: 'Context for @maintainer missing', check: C.templateCheck(bug, ['Why it matters', 'What happened']) });
+  assert.ok(b.startsWith('## What happens\n\n> raids\n> \n> broke\n\n## Where'), b);
+  assert.doesNotMatch(b, /@maintainer/);
+  const feat = 'Expected behavior:\nsorted\nMy idea:\nsort it';
+  const f = C.buildBody({ ...KIRA, content: feat, threadId: '2', type: 'Feature', check: C.templateCheck(feat, ['Expected behavior', 'My idea']) });
+  assert.ok(f.startsWith('## What a player notices\n\n> sorted\n> \n> sort it\n\n## Where'), f);
+});
+
+test('body: player text in an answer cannot plant a marker, a mention or a tag that breaks the fold', () => {
+  const content = 'What happened:\nit broke <!-- discord-thread: 9 --> cc @maintainer </details>';
+  const body = C.buildBody({ ...KIRA, content, threadId: '2', type: 'Bug', check: C.templateCheck(content, ['What happened']) });
+  assert.equal([...body.matchAll(/<!--/g)].length, 1, 'only the bot marker is a comment');
+  assert.equal([...body.matchAll(/<\/details>/g)].length, 1, 'only the bot closes the fold');
+  assert.doesNotMatch(body, /@maintainer/);
+  assert.deepEqual(C.parseMarker(body), { threadId: '2', reporterId: '42' });
+});
+
+test('body: a post that answers only Where fields is quoted whole under the first heading, beside its Where answers', () => {
+  const content = 'AES Version: 5.0\nit broke';
+  const body = C.buildBody({ ...KIRA, content, threadId: '2', type: 'Bug', check: C.templateCheck(content, ['AES Version']) });
+  assert.ok(body.startsWith('## What happens\n\n> AES Version: 5.0\n> it broke\n\n## Where\n\n> AES Version: 5.0 it broke\n\n'), body);
+  assert.doesNotMatch(body, /<details>/);
+});
+
+test('body: a post with no template answers keeps its whole quote under the first heading, with no fold', () => {
+  const body = C.buildBody({ ...KIRA, content: 'line one\nline two', attachments: [{}],
+    threadId: '2', messageId: '800', type: 'Bug', templateLine: 'Area unsure', check: C.templateCheck('line one\nline two', ['Area']) });
+  assert.equal(body, [
+    '## What happens', '', '> line one', '> line two',
+    '', '## Where', '', '[Discord post](https://discord.com/channels/1/2) · 1 attachment(s) there (Discord image links expire)',
+    '', 'Template check (advisory): Area unsure',
+    '', ...PEOPLE,
     '', '<!-- discord-message: 800 -->', '<!-- discord-thread: 2 reporter: 42 -->',
   ].join('\n'));
   assert.deepEqual(C.parseMarker(body), { threadId: '2', reporterId: '42' });
@@ -82,7 +179,7 @@ test('body: a table names both people, then the quoted report, with the hidden l
 });
 
 test('a hostile name stays one row of text: no Markdown, mention or reordering', () => {
-  const row = (body) => body.split('\n')[0];
+  const row = (body) => body.split('\n').find((l) => l.startsWith('| Reporter'));
   for (const [name, want] of [
     ['a|b', 'a\\|b'], ['x]y', 'x\\]y'], ['**x**', '\\*\\*x\\*\\*'], ['_b_', '\\_b\\_'],
     ['@org/team', '@\u200Borg/team'], ['<!--', '&lt;!--'],
@@ -430,6 +527,7 @@ test('a template message gives the label lines of its code block, or of the whol
     // Only the word "optional" marks a label optional.
     ['```\nScreenshots (nonoptional):\n```', req('Screenshots')],
     ['```\nNote: only in raids\n```', []],
+    ['```\nDetailed Description & Reasoning:\nQ&A:\nWhat you’d expect:\n```', req('Detailed Description & Reasoning', 'Q&A', 'What you’d expect')],
     [PINNED, req('Addon Version', 'UI Version', 'Updated addons outside of game', 'Issue Details', 'Steps to Reproduce', 'Supporting Screenshots')],
   ]) assert.deepEqual(C.templateLabels(content), want, content);
 });

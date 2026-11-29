@@ -355,20 +355,33 @@ Wrangler's output (step 5 of the setup).
 
 ## The issue
 
-The issue opens with a small table: the reporter and the moderator who filed
-it, each as their server name linked to their Discord profile, with their
-username (a webhook's post shows its name alone), and a link to the post. The
-quoted report follows, then the attachment count and the template check. The
-issue keeps those names, usernames and Discord ids as they were at filing; a
-maintainer removes them by editing the issue. Two hidden lines after the
-report name the filed message and the post; leave them in place. They stand
-together where the bot wrote them: at the end, unless a maintainer added a
-note below them, which then follows them. An issue filed from a moved post's
-copy has three: the first marks the copy, so status messages @mention the
-reporter (see Moving a post). Each move of a filed post adds a visible line
-directly above the hidden lines, "Moved to (the new post) by (moderator).",
-oldest first, each linking the post that move made, and rewrites the hidden
-lines to name the new post.
+The issue opens with the post's template answers under the issue forms'
+headings: a bug's *What happens*, *Expected* and *How it was found*, a
+feature's *What a player notices* and *Why*, then *Where*, which keeps each
+version or area answer with its label, one line each, then the client, a
+link to the Discord post and the attachment count. A field goes under a
+heading by words in its label, checked in this order: why, matters or
+reason; expect; step, reproduce or happen again; version, updated, client,
+area, module or addon. The first group that matches and names a heading the
+type's form has wins; a field that matches none goes under the first
+heading, and screenshot fields are left to the attachment count. An answer
+outside *Where* keeps its blank lines as typed. The template check follows
+when a field is missing or unsure, then the whole post, folded under
+"Original post". A post with no answer outside *Where*, or with any code
+block (a block's lines can look like labels), is quoted whole under the
+first heading, with no fold. A small table comes last: the reporter and
+the moderator who filed it, each as their server name linked to their
+Discord profile, with their username (a webhook's post shows its name
+alone). The issue keeps those names, usernames and Discord ids as they were
+at filing; a maintainer removes them by editing the issue. Two hidden lines
+after the table name the filed message and the post; leave them in place.
+They stand together where the bot wrote them: at the end, unless a
+maintainer added a note below them, which then follows them. An issue filed
+from a moved post's copy has three: the first marks the copy, so status
+messages @mention the reporter (see Moving a post). Each move of a filed
+post adds a visible line directly above the hidden lines, "Moved to (the
+new post) by (moderator).", oldest first, each linking the post that move
+made, and rewrites the hidden lines to name the new post.
 
 Each new issue gets the labels `from-discord`, its `type:` and `client:`
 labels, and `player-report` (came from a player, not reproduced yet). The
@@ -812,8 +825,8 @@ when you deploy this version, or change `LOCK_REPO`:
 ## Templates
 
 When the form is sent, the bot checks the post against its template's fields.
-The issue lists the fields that are missing or unsure ("every field present"
-when none are), and the moderator's reply names the same gaps (nothing when
+The issue lists the fields that are missing or unsure (no line when none
+are), and the moderator's reply names the same gaps (nothing when
 there are none); the player is never told.
 
 The fields come from, in order:
@@ -824,17 +837,17 @@ The fields come from, in order:
    `{"111":{"client":"Retail","type":"Bug","template":"https://discord.com/channels/1/222/333"}}`.
    The labels are the lines of the message's first code block (or of the
    whole message, when it has none) that hold one to eight words and a colon.
-   A label may use letters, digits, spaces, `'`, `/`, `-`, `_` and `*` marks
-   (such as `**` bold), and may carry a `?` or a ( ) part before its colon and
-   one ( ) hint after it, which its name drops: `Updated addons outside of
-   game? (Yes/No):` is the label "Updated addons outside of game". A label
-   marked with the word `(optional)`, such as `Screenshots (optional):`, is
-   never reported as a gap. Text on a code block's opening line, after the
-   backticks, is a label line too, unless it is one plain language word such
-   as `yaml`. A line with other text after its colon, such as `Note: only in
-   raids`, is no label. Edit the pinned message and the next filing
-   checks against the new labels, with no redeploy. The message is read at
-   each filing and never stored.
+   A label may use letters, digits, spaces, `'` or `’`, `/`, `&`, `-`, `_` and
+   `*` marks (such as `**` bold), and may carry a `?` or a ( ) part before its
+   colon and one ( ) hint after it, which its name drops: `Updated addons
+   outside of game? (Yes/No):` is the label "Updated addons outside of game".
+   A label marked with the word `(optional)`, such as `Screenshots
+   (optional):`, is never reported as a gap. Text on a code block's opening
+   line, after the backticks, is a label line too, unless it is one plain
+   language word such as `yaml`. A line with other text after its colon, such
+   as `Note: only in raids`, is no label. Edit the pinned message and the next
+   filing checks against the new labels, with no redeploy. The message is read
+   at each filing and never stored.
 2. Otherwise `TEMPLATES`, when it is set. List every label of the template
    there: a label left out reads as part of the answer above it.
 3. Otherwise the published templates: a bug's Addon version, UI version,

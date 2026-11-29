@@ -468,20 +468,55 @@ export function movedBody(body, { guildId, newId, mover }) {
   return [...lines.slice(0, at), ...gap, ...added, ...(f ? lines.slice(f.end + 1) : [])].join('\n');
 }
 
+const isShotField = (field) => /screenshot|image|visual/i.test(field);
+const firstHeading = (type) => (type === 'Feature' ? 'What a player notices' : 'What happens');
+const HEADINGS = { Bug: ['Expected', 'How it was found', 'Where'], Feature: ['Why', 'Where'] };
+
+// The heading a template field's answer goes under, the hand-filed issue
+// form's own for the type; null for a screenshots field, which the
+// attachment count covers. The first rule that matches and names a heading
+// the type's form has wins; with none, the first heading.
+const SECTION_RULES = [[/\bwhy\b|matters|reason/i, 'Why'], [/expect/i, 'Expected'],
+  [/step|reproduc|happen again/i, 'How it was found'], [/version|updated|client|area|module|addon/i, 'Where']];
+function sectionOf(field, type) {
+  if (isShotField(field)) return null;
+  const rule = SECTION_RULES.find(([re, name]) => re.test(field) && HEADINGS[type].includes(name));
+  return rule ? rule[1] : firstHeading(type);
+}
+const SECTION_ORDER = ['What happens', 'What a player notices', 'Expected', 'How it was found', 'Why', 'Where'];
+
 // `reporter` and `sender` are { name, username, id }, any part missing;
-// `copied` marks an issue filed from a moved post's copy.
-export function buildBody({ content, reporter, sender, threadUrl, attachments, threadId, messageId, templateLine, copied = false }) {
-  const lines = [
-    `| Reporter | ${personCell(reporter)} |`, '| --- | --- |',
-    `| Filed by | ${personCell(sender)} |`,
-    `| Discord post | [Open the post](${threadUrl}) |`,
-    '', '## Report', '', quote(content),
-  ];
-  if (attachments && attachments.length) {
-    lines.push('', `${attachments.length} attachment(s) on the Discord post (open the post to see them; Discord image links expire).`);
+// `check` is templateCheck's result; `copied` marks an issue filed from a
+// moved post's copy. The template's answers go under the issue forms'
+// headings and the whole post folds below them; with no answer outside Where
+// the post is the first section. Where's answers keep their labels, one line
+// each.
+export function buildBody({ content, reporter, sender, threadUrl, attachments, threadId, messageId, templateLine, type, client, check = [], copied = false }) {
+  const sections = new Map();
+  // A post with a code block is not sorted: a block's lines can look like
+  // labels or hints.
+  for (const c of /```|~~~/.test(String(content || '')) ? [] : check) {
+    const name = c.answer && sectionOf(c.field, type);
+    if (!name) continue;
+    if (!sections.has(name)) sections.set(name, []);
+    sections.get(name).push(name === 'Where' ? `${c.field}: ${oneLine(c.answer)}` : c.answer);
   }
-  if (templateLine) lines.push('', `Template check (advisory): ${templateLine}`);
-  lines.push('');
+  const answered = [...sections.keys()].some((k) => k !== 'Where');
+  if (!answered) sections.set(firstHeading(type), [content]);
+  const lines = [];
+  for (const name of SECTION_ORDER.filter((k) => sections.has(k))) {
+    lines.push(`## ${name}`, '', quote(sections.get(name).join(name === 'Where' ? '\n' : '\n\n')), '');
+  }
+  const tail = [client, `[Discord post](${threadUrl})`,
+    attachments && attachments.length ? `${attachments.length} attachment(s) there (Discord image links expire)` : null].filter(Boolean);
+  if (!sections.has('Where')) lines.push('## Where', '');
+  lines.push(tail.join(' · '), '');
+  if (templateLine) lines.push(neutralize(`Template check (advisory): ${oneLine(templateLine)}`), '');
+  if (answered) lines.push('<details><summary>Original post</summary>', '', quote(content), '', '</details>', '');
+  lines.push(
+    `| Reporter | ${personCell(reporter)} |`, '| --- | --- |',
+    `| Filed by | ${personCell(sender)} |`, '',
+  );
   if (copied) lines.push(COPY_MARK);
   if (messageId) lines.push(`<!-- discord-message: ${messageId} -->`);
   lines.push(marker({ threadId, reporterId: reporter && reporter.id }));
@@ -1035,25 +1070,28 @@ export function templateCheck(content, fields, attachments = 0) {
     return best;
   };
   return fields.map((field, k) => {
-    if (/screenshot|image|visual/i.test(field) && attachments > 0) return { field, state: 'present' };
+    if (isShotField(field) && attachments > 0) return { field, state: 'present' };
     const at = lines.findIndex((l) => owner(l.trim()) === k);
     if (at < 0) return { field, state: 'unsure' };
     const rest = [lines[at].trim().replace(labels[k], '').trim()];
     for (let i = at + 1; i < lines.length; i++) {
-      const l = lines[i].trim();
-      if (labels.some((re) => re.test(l))) break;
-      rest.push(l);
+      if (labels.some((re) => re.test(lines[i].trim()))) break;
+      rest.push(lines[i]);
     }
-    const answer = rest.filter((l) => l && !isHint(l));
-    return { field, state: answer.length ? 'present' : 'missing' };
+    // The answer as typed, hints and the blank lines around it dropped.
+    const kept = rest.filter((l) => !l.trim() || !isHint(l.trim()));
+    if (!kept.some((l) => l.trim())) return { field, state: 'missing' };
+    while (!kept[0].trim()) kept.shift();
+    while (!kept[kept.length - 1].trim()) kept.pop();
+    return { field, state: 'present', answer: kept.join('\n') };
   });
 }
 
-// A label line: one to eight words of letters, digits, _, ', / and -; then
+// A label line: one to eight words of letters, digits, _, ' or ’, /, & and -; then
 // optionally a ? and a ( ) group; the colon; then at most one ( ) hint, which
 // may be in * marks. * bold marks may wrap the name or the whole line. Any
 // other text after the colon ("Note: only in raids") makes it no label.
-const LABEL_LINE = /^\**\s*([A-Za-z0-9][\w'/-]*(?:\s+[\w'/-]+){0,7})\s*\??\s*(?:\(([^()]*)\))?\s*\**\s*:\s*\**\s*(?:\**\([^()]*\)\**)?\s*$/;
+const LABEL_LINE = /^\**\s*([A-Za-z0-9][\w'’/&-]*(?:\s+[\w'’/&-]+){0,7})\s*\??\s*(?:\(([^()]*)\))?\s*\**\s*:\s*\**\s*(?:\**\([^()]*\)\**)?\s*$/;
 
 // The field labels of a template message: the label lines of its first code
 // block, or of the whole message when it has none. Discord shows text on a
