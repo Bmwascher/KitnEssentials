@@ -315,7 +315,8 @@ export function neutralize(text) {
     prose = [];
   };
   for (let i = 0; i < lines.length; i++) {
-    const open = FENCE_OPEN.exec(lines[i]) || FENCE_LINE.exec(lines[i]);
+    const word = FENCE_OPEN.exec(lines[i]);
+    const open = word || FENCE_LINE.exec(lines[i]);
     if (!open) {
       prose.push(lines[i]);
       continue;
@@ -333,8 +334,7 @@ export function neutralize(text) {
     while (end < lines.length && !close.test(lines[end])) end++;
     const at = ticks && end < lines.length ? lines[end].indexOf('```') : -1;
     const last = at > 0 && lines[end].slice(0, at).trim() ? [lines[end].slice(0, at)] : [];
-    const word = FENCE_OPEN.exec(lines[i]);
-    const body = [...(word ? [] : [open[2].trim()]), ...lines.slice(i + 1, end), ...last];
+    const body = [...(word ? [] : [open[2].trimEnd()]), ...lines.slice(i + 1, end), ...last];
     const longest = longestRun(body);
     if (longest >= MAX_FENCE) {
       prose.push(...lines.slice(i, end + 1));
@@ -343,8 +343,10 @@ export function neutralize(text) {
       const fence = '`'.repeat(Math.max(3, longest + 1));
       out.push([fence + (word ? word[2] : ''), ...body.map((l) => l.replace(/<!--/g, `<${ZWSP}!--`)), fence].join('\n'));
     }
-    if (at >= 0 && lines[end].length > at + 3) {
-      lines[end] = lines[end].slice(at + 3);
+    // Without its leading spaces, the rest cannot become indented code.
+    const rest = at >= 0 ? lines[end].slice(at + 3).trimStart() : '';
+    if (rest) {
+      lines[end] = rest;
       i = end - 1;
     } else i = end;
   }
