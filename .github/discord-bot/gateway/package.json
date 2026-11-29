@@ -2,7 +2,7 @@
   "name": "discord-bot-doorbell",
   "private": true,
   "type": "module",
-  "description": "Optional always-on program that rings the bot's Worker the moment a forum post is made.",
+  "description": "Optional always-on program that rings the bot's Worker 12 seconds after each new forum post.",
   "scripts": {
     "start": "node doorbell.mjs"
   },

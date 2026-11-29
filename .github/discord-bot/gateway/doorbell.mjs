@@ -17,7 +17,7 @@ const RING_TIMEOUT_MS = 30000;
 export const CONNECT_GAP_MS = 2 * 60 * 1000;
 const NEEDED = ['DISCORD_BOT_TOKEN', 'WORKER_URL', 'DOORBELL_SECRET'];
 
-export function start(env, deps = {}) {
+export function start(env, deps) {
   const missing = NEEDED.filter((k) => !env[k]);
   if (missing.length) {
     (deps.log || console.log)(`doorbell: not started, set ${missing.join(', ')}`);
@@ -60,6 +60,7 @@ export function doorbell(env, deps = {}) {
         method: 'POST',
         headers: { Authorization: `Bearer ${env.DOORBELL_SECRET}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ post: id }),
+        redirect: 'manual',
         signal: AbortSignal.timeout(RING_TIMEOUT_MS),
       });
       log(`ring ${id}: ${res.status}`);

@@ -966,7 +966,7 @@ test('a post the bot moved here gets no greeting and no card; another app\'s web
 test('while the doorbell is set up the scan leaves a post under 30 seconds old to it, and greets it once it is older', async () => {
   const post = idAt(T0 + 60000);
   const at = T0 + 70000;
-  for (const [secret, greetedFirst] of [['s', false], ['', true]]) {
+  for (const [secret, greetedFirst] of [['s', false], [undefined, true]]) {
     const kv = started(T0);
     const f = discord({ active: [{ id: post, parent_id: '900' }] });
     const env = { ...baseEnv(kv), DOORBELL_SECRET: secret };

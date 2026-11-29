@@ -2845,7 +2845,7 @@ function ringDiscord({ channel = {}, fail = {} } = {}) {
 const ringDeps = (f) => ({ fetch: f, now: ringNow, sleep: async () => {}, log: () => {} });
 
 test('a ring without the right secret answers 401 and reads nothing', async () => {
-  for (const [secret, auth] of [['', 'Bearer s3cret'], ['s3cret', 'Bearer wrong!'], ['s3cret', 'Bearer s3cretandmore'], ['s3cret', null]]) {
+  for (const [secret, auth] of [[undefined, 'Bearer s3cret'], ['s3cret', 'Bearer wrong!'], ['s3cret', 'Bearer s3cretandmore'], ['s3cret', null]]) {
     const kv = ringKv();
     const f = ringDiscord();
     const req = ringRequest({ post: RING_POST }, auth);

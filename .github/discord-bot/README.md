@@ -190,7 +190,7 @@ Three parts, the last one optional:
   A status run whose issues could not be listed to check fails too, saying
   so; re-run it.
 - `gateway/` is the **doorbell**, the one always-on part, which rings the
-  Worker the moment a post is made (see The doorbell). Without it, the scan
+  Worker 12 seconds after each new post (see The doorbell). Without it, the scan
   greets each post within about a minute. While it runs, the bot shows online.
 
 None of this ships to players: `.github` is excluded from sync and builds.
@@ -1010,9 +1010,11 @@ Accepted on purpose; each line says how you would notice it.
   reached it; the 30 seconds widen that window.
 - Discord allows a bot 1,000 new gateway sessions a day. One doorbell stays
   far below that; two doorbells on the same bot (a PC doorbell left running
-  beside Railway's) that both keep failing to connect can use it up, and
-  fast greetings then stop until Discord renews it while the scan keeps
-  greeting. Each start or redeploy of a doorbell uses one session.
+  beside Railway's) that both keep failing to connect can use it up. Discord
+  then resets the bot's token, which the Worker shares: the whole bot stops
+  until a new token (Bot > Reset Token) is set as the Worker's
+  `DISCORD_BOT_TOKEN` secret, the repos' `DISCORD_BOT_TOKEN` secret and the
+  doorbell's variable. Each start or redeploy of a doorbell uses one session.
 - `/bot-check` checks neither the doorbell nor `DOORBELL_SECRET`: a wrong
   secret shows as `401` in the doorbell's log, and the bot showing offline
   shows the doorbell is down.
@@ -1024,7 +1026,9 @@ Accepted on purpose; each line says how you would notice it.
   be refused: from a ring, the Worker's log shows `ring for post <id> left
   for the scan` and nothing else follows; from the scan (a ring still running
   when its post is 30 seconds old), it is saved as the scan's last problem,
-  which the next daily alert can show. Nothing is sent twice.
+  which the next daily alert can show. Nothing is sent twice, once the
+  trial has shown Discord keeps the first message for a repeated tag; until
+  then the two overlap lines below still apply.
 
 - The bot trusts its own KV records (`thread:`, `issue:`, `movedfrom:`,
   `movedto:`, `scan:` and `daily:named`) to hold what it wrote. A record
@@ -1677,7 +1681,8 @@ posts meanwhile).
 
 **Trial on a PC.** Set the Worker secret and deploy. Then, in `gateway/`,
 set the three variables (the token and the secret are typed at a prompt, so
-neither lands in the shell's history) and start it. PowerShell:
+neither lands in the shell's history) and start it. PowerShell 7.1 or later
+(`-MaskInput`):
 
     $env:DISCORD_BOT_TOKEN = Read-Host -MaskInput 'test bot token'
     $env:DOORBELL_SECRET = Read-Host -MaskInput 'doorbell secret'
@@ -1686,9 +1691,9 @@ neither lands in the shell's history) and start it. PowerShell:
 
 bash: `read -rsp 'token: ' DISCORD_BOT_TOKEN; read -rsp 'secret: ' DOORBELL_SECRET; export DISCORD_BOT_TOKEN DOORBELL_SECRET WORKER_URL='<the URL>'; node doorbell.mjs`.
 Wait for `ready as`, post in a test forum, and check the greeting and the
-card arrive within about 20 seconds: `node scripts/trial-check.mjs <post id>`
-runs from `.github/discord-bot/` in a second shell while the doorbell keeps
-running. Ctrl+C stops it,
+card arrive within about 20 seconds:
+`node scripts/trial-check.mjs <post id> <queue channel id>` runs from
+`.github/discord-bot/` in a second shell while the doorbell keeps running. Ctrl+C stops it,
 and the scan takes over. A change to `doorbell.mjs` takes effect only once
 it is stopped and started again.
 

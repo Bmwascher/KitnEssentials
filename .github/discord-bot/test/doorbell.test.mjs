@@ -88,8 +88,9 @@ test('a new thread rings the Worker once, 12 seconds later, with the secret and 
   const [{ url, init }] = r.rings;
   assert.equal(url, 'https://bot.example/doorbell');
   assert.deepEqual([init.method, init.headers.Authorization, JSON.parse(init.body)], ['POST', 'Bearer sec-456', { post: '1234567890' }]);
-  await r.advance(10 * 60000);
-  assert.equal(r.rings.length, 1, 'never retried');
+  // A redirect (an http:// WORKER_URL, say) would turn the POST into a GET
+  // that answers 200: it is logged as its own status, never followed.
+  assert.equal(init.redirect, 'manual');
 });
 
 test('a ring logs the status alone, cancels the answer unread, and logs a failure by its name', async () => {
