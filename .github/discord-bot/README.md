@@ -1701,7 +1701,8 @@ it is stopped and started again.
 that holds this folder, on the branch the Worker is deployed from. Settings >
 Source > Root Directory `.github/discord-bot/gateway`; Settings > Deploy >
 Custom Start Command `node doorbell.mjs`; Variables `DISCORD_BOT_TOKEN` (the
-bot's token, the same as the Worker's), `WORKER_URL` and `DOORBELL_SECRET`.
+bot's token, the same as the Worker's), `WORKER_URL` (it must start with
+`https://`; the doorbell refuses to start otherwise) and `DOORBELL_SECRET`.
 It needs no public domain or port. Set the Worker secret first, then deploy
 the service, read its log for `ready as`, post a test, and stop any PC
 doorbell still running on the same bot.

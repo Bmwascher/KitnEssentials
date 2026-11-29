@@ -4,6 +4,7 @@
 // instead of at the next minute's scan. The Worker decides what each thread
 // gets; the scan stays the backup for any ring that is missed or fails.
 // Node 22 or later (its built-in WebSocket), no packages. README, The doorbell.
+import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export const GATEWAY = 'wss://gateway.discord.gg/?v=10&encoding=json';
@@ -120,4 +121,6 @@ export function doorbell(env, deps = {}) {
   connect();
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) start(process.env, { exit: process.exit });
+// Node loads the main file by its real path, so a run through a symlink or
+// junction is compared by that path too.
+if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) start(process.env, { exit: process.exit });
