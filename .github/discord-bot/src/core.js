@@ -477,7 +477,7 @@ const HEADINGS = { Bug: ['Expected', 'How it was found', 'Where'], Feature: ['Wh
 // attachment count covers. A heading the type's form lacks becomes the first.
 function sectionOf(field, type) {
   if (isShotField(field)) return null;
-  const name = /\bwhy\b|matters/i.test(field) ? 'Why'
+  const name = /\bwhy\b|matters|reason/i.test(field) ? 'Why'
     : /expect/i.test(field) ? 'Expected'
       : /step|reproduc|happen again/i.test(field) ? 'How it was found'
         : /version|updated|client|area|module|addon/i.test(field) ? 'Where' : null;
@@ -1087,11 +1087,11 @@ export function templateCheck(content, fields, attachments = 0) {
   });
 }
 
-// A label line: one to eight words of letters, digits, _, ', / and -; then
+// A label line: one to eight words of letters, digits, _, ', /, & and -; then
 // optionally a ? and a ( ) group; the colon; then at most one ( ) hint, which
 // may be in * marks. * bold marks may wrap the name or the whole line. Any
 // other text after the colon ("Note: only in raids") makes it no label.
-const LABEL_LINE = /^\**\s*([A-Za-z0-9][\w'/-]*(?:\s+[\w'/-]+){0,7})\s*\??\s*(?:\(([^()]*)\))?\s*\**\s*:\s*\**\s*(?:\**\([^()]*\)\**)?\s*$/;
+const LABEL_LINE = /^\**\s*([A-Za-z0-9][\w'/&-]*(?:\s+[\w'/&-]+){0,7})\s*\??\s*(?:\(([^()]*)\))?\s*\**\s*:\s*\**\s*(?:\**\([^()]*\)\**)?\s*$/;
 
 // The field labels of a template message: the label lines of its first code
 // block, or of the whole message when it has none. Discord shows text on a

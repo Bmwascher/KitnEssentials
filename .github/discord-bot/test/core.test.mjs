@@ -92,6 +92,18 @@ test('body: a feature\'s answers go under the Feature form headings', () => {
   ].join('\n'));
 });
 
+test('body: a pinned label with an & is a field, and a reasoning field goes under Why', () => {
+  const pinned = 'Category / Area of UI:\nSummary of Suggestion:\nDetailed Description & Reasoning:\n(Explain how this would work)\nVisual Examples / Mockups (Optional):';
+  const fields = C.templateLabels(pinned).map((l) => l.name);
+  const content = 'Category / Area of UI:\nInstaller\n\nSummary of Suggestion:\nAdd restore points\n\nDetailed Description & Reasoning:\n(Explain how this would work)\nRevert an update';
+  const body = C.buildBody({ ...KIRA, content, threadId: '2', type: 'Feature', client: 'All', check: C.templateCheck(content, fields) });
+  assert.equal(body.split('\n<details>')[0], [
+    '## What a player notices', '', '> Add restore points',
+    '', '## Why', '', '> Revert an update',
+    '', '## Where', '', '> Category / Area of UI: Installer', '', 'All · [Discord post](https://discord.com/channels/1/2)', '',
+  ].join('\n'));
+});
+
 test('body: a post with a code block is quoted whole, unsorted, with no fold', () => {
   for (const content of ['What happened:\n```\nVersion: 1.2\n(apply or noop)()\n```\nVersion: 5.0', 'What happened:\n~~~\nWhat you expected:\nit works']) {
     const body = C.buildBody({ ...KIRA, content, threadId: '2', type: 'Bug', client: 'Retail',

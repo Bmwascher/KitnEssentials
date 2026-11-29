@@ -360,7 +360,7 @@ headings: a bug's *What happens*, *Expected* and *How it was found*, a
 feature's *What a player notices* and *Why*, then *Where*, which keeps each
 version or area answer with its label, one line each, then the client, a
 link to the Discord post and the attachment count. A field goes under a
-heading by words in its label (why or matters; expect; step, reproduce or
+heading by words in its label (why, matters or reason; expect; step, reproduce or
 happen again; version, updated, client, area, module or addon; screenshot
 fields are left to the attachment count); a field whose heading the type's
 form lacks, or that matches none, goes under the first heading. An answer
@@ -374,8 +374,8 @@ Discord profile, with their username (a webhook's post shows its name
 alone). The issue keeps those names, usernames and Discord ids as they were
 at filing; a maintainer removes them by editing the issue. Two hidden lines
 after the table name the filed message and the post; leave them in place.
-They stand together where the bot wrote them: at the end, unless a maintainer added a
-note below them, which then follows them. An issue filed from a moved post's
+They stand together where the bot wrote them: at the end, unless a
+maintainer added a note below them, which then follows them. An issue filed from a moved post's
 copy has three: the first marks the copy, so status messages @mention the
 reporter (see Moving a post). Each move of a filed post adds a visible line
 directly above the hidden lines, "Moved to (the new post) by (moderator).",
@@ -836,7 +836,7 @@ The fields come from, in order:
    `{"111":{"client":"Retail","type":"Bug","template":"https://discord.com/channels/1/222/333"}}`.
    The labels are the lines of the message's first code block (or of the
    whole message, when it has none) that hold one to eight words and a colon.
-   A label may use letters, digits, spaces, `'`, `/`, `-`, `_` and `*` marks
+   A label may use letters, digits, spaces, `'`, `/`, `&`, `-`, `_` and `*` marks
    (such as `**` bold), and may carry a `?` or a ( ) part before its colon and
    one ( ) hint after it, which its name drops: `Updated addons outside of
    game? (Yes/No):` is the label "Updated addons outside of game". A label
