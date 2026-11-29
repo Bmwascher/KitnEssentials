@@ -499,11 +499,10 @@ export function buildBody({ content, reporter, sender, threadUrl, attachments, t
   for (const name of SECTION_ORDER.filter((k) => sections.has(k))) {
     lines.push(`## ${name}`, '', quote(sections.get(name).join(name === 'Where' ? '\n' : '\n\n')), '');
   }
-  const tail = [client, attachments && attachments.length ? `${attachments.length} attachment(s) on the Discord post (open the post to see them; Discord image links expire).` : null].filter(Boolean);
-  if (tail.length) {
-    if (!sections.has('Where')) lines.push('## Where', '');
-    lines.push(tail.join(' · '), '');
-  }
+  const tail = [client, `[Discord post](${threadUrl})`,
+    attachments && attachments.length ? `${attachments.length} attachment(s) there (Discord image links expire)` : null].filter(Boolean);
+  if (!sections.has('Where')) lines.push('## Where', '');
+  lines.push(tail.join(' · '), '');
   if (templateLine) lines.push(`Template check (advisory): ${templateLine}`, '');
   if (answered) lines.push('<details><summary>Original post</summary>', '', quote(content), '', '</details>', '');
   lines.push(

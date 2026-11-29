@@ -74,7 +74,7 @@ test('body: template answers go under the Bug form headings, the post folds belo
     '', '## Expected', '', '> They stay apart.',
     '', '## How it was found', '', '> Open the bank.',
     '', '## Where', '', '> AES Version: 5.0.113', '> AUI Version: 30.2', '> Updated addons outside of game: Yes',
-    '', 'Retail · 1 attachment(s) on the Discord post (open the post to see them; Discord image links expire).',
+    '', 'Retail · [Discord post](https://discord.com/channels/1/2) · 1 attachment(s) there (Discord image links expire)',
     '', '<details><summary>Original post</summary>', '', ...content.split('\n').map((l) => `> ${l}`), '', '</details>',
     '', ...PEOPLE,
     '', '<!-- discord-message: 800 -->', '<!-- discord-thread: 2 reporter: 42 -->',
@@ -89,7 +89,7 @@ test('body: a feature\'s answers go under the Feature form headings', () => {
   assert.equal(body.split('\n<details>')[0], [
     '## What a player notices', '', '> Sort by color.',
     '', '## Why', '', '> Faster to find things.',
-    '', '## Where', '', '> Area: Bags', '', 'All', '',
+    '', '## Where', '', '> Area: Bags', '', 'All · [Discord post](https://discord.com/channels/1/2)', '',
   ].join('\n'));
 });
 
@@ -98,7 +98,7 @@ test('body: a post with no template answers keeps its whole quote under the firs
     threadId: '2', messageId: '800', type: 'Bug', templateLine: 'Area unsure', check: C.templateCheck('line one\nline two', ['Area']) });
   assert.equal(body, [
     '## What happens', '', '> line one', '> line two',
-    '', '## Where', '', '1 attachment(s) on the Discord post (open the post to see them; Discord image links expire).',
+    '', '## Where', '', '[Discord post](https://discord.com/channels/1/2) · 1 attachment(s) there (Discord image links expire)',
     '', 'Template check (advisory): Area unsure',
     '', ...PEOPLE,
     '', '<!-- discord-message: 800 -->', '<!-- discord-thread: 2 reporter: 42 -->',

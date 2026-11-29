@@ -995,7 +995,7 @@ test('the template check reads the forum\'s pinned template, and falls back to t
   for (const [link, answer, body, told, raw] of [
     [LINK, () => ({ id: '961', content: pinned }), /Template check \(advisory\): Screenshots missing$/m, /^Created ONE #17: u Template: Screenshots missing\.$/, null],
     // An optional field left blank is no gap, in the issue or the reply.
-    [LINK, () => ({ id: '961', content: pinned.replace('Screenshots:', 'Screenshots (optional):') }), /^## What happens\n\n> bags overlap\n\n## Where\n\nRetail\n\n<details>/m, /^Created ONE #17: u$/, null],
+    [LINK, () => ({ id: '961', content: pinned.replace('Screenshots:', 'Screenshots (optional):') }), /^## What happens\n\n> bags overlap\n\n## Where\n\nRetail · \[Discord post\]\(https:\/\/discord\.com\/channels\/1\/700\)\n\n<details>/m, /^Created ONE #17: u$/, null],
     [LINK, () => new Response('{"message":"Missing Access"}', { status: 403 }), /Template check \(advisory\): Addon version unsure/, /\(the bot may not read the template message; check its access to that post, so the default fields were checked\)/, /template read failed: .*403.*Missing Access/],
     [LINK, () => ({ id: '961', content: 'Welcome! Read the rules first.' }), /Template check \(advisory\): Addon version unsure/, /the forum's pinned template has no labels, so the default fields were checked/, null],
     // A post's link pasted instead of the message's: nothing is read.

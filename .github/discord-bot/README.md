@@ -358,8 +358,8 @@ Wrangler's output (step 5 of the setup).
 The issue opens with the post's template answers under the issue forms'
 headings: a bug's *What happens*, *Expected* and *How it was found*, a
 feature's *What a player notices* and *Why*, then *Where*, which keeps each
-version or area answer with its label, then the client and the attachment
-count. A field goes under a heading by words in its label (why or matters;
+version or area answer with its label, then the client, a link to the
+Discord post and the attachment count. A field goes under a heading by words in its label (why or matters;
 expect; step, reproduce or happen again; version, updated, client, area,
 module or addon; screenshot fields are left to the attachment count; any
 other field is the first heading). The template check follows when a field
