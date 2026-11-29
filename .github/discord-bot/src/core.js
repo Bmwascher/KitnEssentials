@@ -322,7 +322,7 @@ export function neutralize(text) {
       continue;
     }
     // A backtick block ends where Discord ends it, at the next three
-    // backticks, and the rest of that line is read again as text. A tilde
+    // backticks (the rest of that line is handled below). A tilde
     // block ends at a line of up to three spaces, then at least as many
     // tildes, then only spaces or tabs (CommonMark). Either runs to the end of
     // the text when nothing ends it. Where it ends here only decides how much

@@ -1301,7 +1301,7 @@ Accepted on purpose; each line says how you would notice it.
   one plain language word may follow. A backtick block ends, as in Discord,
   at the next three backticks anywhere on a line. The rest of that line,
   without its leading spaces, is text, unless it starts with three more
-  backticks, which open a new block as in Discord. A tilde block ends only
+  backticks: then it is read as a new opening fence line. A tilde block ends only
   at a line of tildes. An indented opening
   fence, or one in a list or quote, shows as plain text, and so does
   inline code: its backticks show, and a `*` or a backslash inside can rarely
