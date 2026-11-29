@@ -89,8 +89,11 @@ const ANSWERED = 'answered';
 
 export const GREETING = "Thanks for posting! A moderator will take a look soon, and we'll post updates here.";
 
-export function greetingMessage() {
-  return { content: GREETING, allowed_mentions: { parse: [] } };
+// The nonce makes Discord return the first message for a second send of
+// the same greeting or card within a few minutes, as when a doorbell ring
+// and a scan send for one post at once.
+export function greetingMessage(postId) {
+  return { content: GREETING, allowed_mentions: { parse: [] }, nonce: `g${postId}`, enforce_nonce: true };
 }
 
 // A record as stored, or null when there is none (or no namespace is bound,
@@ -275,11 +278,11 @@ export async function scan(env, deps = {}) {
       const author = starter && starter.author;
       const info = forums[latest.parent_id];
       // A webhook's author id names no user, so it is never a mention.
-      return { card: (await atQueue(carder.call('POST', `/channels/${queue}/messages`, queueCard({
+      return { card: (await atQueue(carder.call('POST', `/channels/${queue}/messages`, { ...queueCard({
         guildId: env.GUILD_ID, forumId: latest.parent_id, postId: t.id,
         author: author ? { name: personName(author), username: author.username, id: starter.webhook_id ? null : author.id } : null,
         client: info.client, type: info.type, starterGone: !starter,
-      })))).id };
+      }), nonce: `c${t.id}`, enforce_nonce: true }))).id };
     };
     let active;
     try {
@@ -422,7 +425,7 @@ export async function scan(env, deps = {}) {
           }
           let id = seen.greeting && seen.greeting.id;
           if (!id) {
-            id = (await greeter.call('POST', `/channels/${t.id}/messages`, greetingMessage())).id;
+            id = (await greeter.call('POST', `/channels/${t.id}/messages`, greetingMessage(t.id))).id;
             greeted.push(t.id);
           }
           // Saved on its own, before the card: a later pass that reads it

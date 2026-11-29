@@ -79,8 +79,9 @@ test('each new post gets the buttonless greeting and one queue card, once', asyn
   const [greeting, card, ...more] = f.find('POST', /\/messages$/);
   assert.deepEqual(more, [], 'once');
   assert.match(greeting.url, new RegExp(`/channels/${post}/messages$`));
-  assert.deepEqual(greeting.body, { content: GREETING, allowed_mentions: { parse: [] } });
+  assert.deepEqual(greeting.body, { content: GREETING, allowed_mentions: { parse: [] }, nonce: `g${post}`, enforce_nonce: true });
   assert.match(card.url, /\/channels\/556\/messages$/);
+  assert.deepEqual([card.body.nonce, card.body.enforce_nonce], [`c${post}`, true]);
   // The post and its poster are Discord mentions: the scan passes the post's id and the poster's user id.
   assert.equal(card.body.content, `**New post in <#900>:** <#${post}>\nby <@42> (\`kira_99\`) · Bug · Retail`);
   assert.deepEqual(card.body.components[0].components.map((b) => b.custom_id || b.url), [`send:${post}`, `add:${post}`, `move:${post}`, `https://discord.com/channels/1/${post}`]);
