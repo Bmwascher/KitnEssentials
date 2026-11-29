@@ -474,14 +474,14 @@ const HEADINGS = { Bug: ['Expected', 'How it was found', 'Where'], Feature: ['Wh
 
 // The heading a template field's answer goes under, the hand-filed issue
 // form's own for the type; null for a screenshots field, which the
-// attachment count covers. A heading the type's form lacks becomes the first.
+// attachment count covers. The first rule that matches and names a heading
+// the type's form has wins; with none, the first heading.
+const SECTION_RULES = [[/\bwhy\b|matters|reason/i, 'Why'], [/expect/i, 'Expected'],
+  [/step|reproduc|happen again/i, 'How it was found'], [/version|updated|client|area|module|addon/i, 'Where']];
 function sectionOf(field, type) {
   if (isShotField(field)) return null;
-  const name = /\bwhy\b|matters|reason/i.test(field) ? 'Why'
-    : /expect/i.test(field) ? 'Expected'
-      : /step|reproduc|happen again/i.test(field) ? 'How it was found'
-        : /version|updated|client|area|module|addon/i.test(field) ? 'Where' : null;
-  return HEADINGS[type].includes(name) ? name : firstHeading(type);
+  const rule = SECTION_RULES.find(([re, name]) => re.test(field) && HEADINGS[type].includes(name));
+  return rule ? rule[1] : firstHeading(type);
 }
 const SECTION_ORDER = ['What happens', 'What a player notices', 'Expected', 'How it was found', 'Why', 'Where'];
 

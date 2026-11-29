@@ -360,10 +360,11 @@ headings: a bug's *What happens*, *Expected* and *How it was found*, a
 feature's *What a player notices* and *Why*, then *Where*, which keeps each
 version or area answer with its label, one line each, then the client, a
 link to the Discord post and the attachment count. A field goes under a
-heading by words in its label (why, matters or reason; expect; step, reproduce or
-happen again; version, updated, client, area, module or addon; screenshot
-fields are left to the attachment count); a field whose heading the type's
-form lacks, or that matches none, goes under the first heading. An answer
+heading by words in its label, checked in this order: why, matters or
+reason; expect; step, reproduce or happen again; version, updated, client,
+area, module or addon. The first group that matches and names a heading the
+type's form has wins; a field that matches none goes under the first
+heading, and screenshot fields are left to the attachment count. An answer
 outside *Where* keeps its blank lines as typed. The template check follows
 when a field is missing or unsure, then the whole post, folded under
 "Original post". A post with no answer outside *Where*, or with any code

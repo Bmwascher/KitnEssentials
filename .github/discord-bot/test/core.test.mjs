@@ -92,6 +92,12 @@ test('body: a feature\'s answers go under the Feature form headings', () => {
   ].join('\n'));
 });
 
+test('body: a field naming two headings goes under the first its form has', () => {
+  const content = 'Issue Details:\nit broke\nExpected behavior and reasoning:\nit works';
+  const body = C.buildBody({ ...KIRA, content, threadId: '2', type: 'Bug', check: C.templateCheck(content, ['Issue Details', 'Expected behavior and reasoning']) });
+  assert.match(body, /## What happens\n\n> it broke\n\n## Expected\n\n> it works\n/);
+});
+
 test('body: a pinned label with an & is a field, and a reasoning field goes under Why', () => {
   const pinned = 'Category / Area of UI:\nSummary of Suggestion:\nDetailed Description & Reasoning:\n(Explain how this would work)\nVisual Examples / Mockups (Optional):';
   const fields = C.templateLabels(pinned).map((l) => l.name);
