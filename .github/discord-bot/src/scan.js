@@ -39,9 +39,10 @@
 //   movedto:<id>  the Worker's record of a post moved away: {"to": the new
 //                 post's id}
 //   daily:named  the posts of the give-ups a daily check has named
-// Each key has one writer: the scan writes thread: and scan:, the Worker
+// Each key has one writer: the scan's steps write thread: (run by the minute
+// scan or by a doorbell ring), the minute scan alone scan:, the Worker
 // issue:, movedfrom: and movedto:, the daily check daily:named.
-import { parseForums, snowflakeMs, timedFetch, currentStatus, SEND_BUTTON, queueCard, personName, MESSAGES, discordText, postLines, taken, oneHop, isDiscordId, TEXT_TYPES, statusOf, isBotCopy } from './core.js';
+import { parseForums, snowflakeMs, timedFetch, currentStatus, SEND_BUTTON, queueCard, personName, MESSAGES, discordText, postLines, taken, oneHop, isDiscordId, TEXT_TYPES, THREAD_TYPES, statusOf, isBotCopy } from './core.js';
 import { discordClient } from './discord.js';
 
 export { SEND_BUTTON };
@@ -86,11 +87,17 @@ const GAVE_UP_KEPT_MS = 2 * 24 * 60 * 60 * 1000;
 const DAILY_ARCHIVED_MS = 30 * 24 * 60 * 60 * 1000;
 const DAILY_ARCHIVE_PAGES = 6;
 const ANSWERED = 'answered';
+// While a doorbell is set up (DOORBELL_SECRET), a post younger than this is
+// its ring's, and the scan takes it up only once it is older.
+const YOUNG_MS = 30 * 1000;
 
 export const GREETING = "Thanks for posting! A moderator will take a look soon, and we'll post updates here.";
 
-export function greetingMessage() {
-  return { content: GREETING, allowed_mentions: { parse: [] } };
+// The nonce makes Discord return the first message for a second send of
+// the same greeting or card within a few minutes, as when a doorbell ring
+// and a scan send for one post at once.
+export function greetingMessage(postId) {
+  return { content: GREETING, allowed_mentions: { parse: [] }, nonce: `g${postId}`, enforce_nonce: true };
 }
 
 // A record as stored, or null when there is none (or no namespace is bound,
@@ -179,7 +186,11 @@ async function lookIn(discord, threadId, myId) {
 }
 
 // Fails closed: with no forums, no guild or no KV it does nothing at all.
-export async function scan(env, deps = {}) {
+// With `post` (a doorbell ring) it does that one post's greeting and card
+// at once: a step that fails saves nothing more and leaves the rest to a
+// later scan, which alone counts tries and names give-ups, and the ring
+// never writes scan:state.
+export async function scan(env, deps = {}, { post: ringPost = null } = {}) {
   const log = deps.log || console.log;
   const now = (deps.now || Date.now)();
   const forums = parseForums(env);
@@ -191,6 +202,7 @@ export async function scan(env, deps = {}) {
   }
   const rawSince = await kv.get('scan:since');
   if (rawSince === null || rawSince === undefined) {
+    if (ringPost) return { skipped: true };
     // First run: start from now, so posts made before the bot never get a message.
     await kv.put('scan:since', String(now));
     await kv.put('scan:state', JSON.stringify({ last: now }));
@@ -275,15 +287,18 @@ export async function scan(env, deps = {}) {
       const author = starter && starter.author;
       const info = forums[latest.parent_id];
       // A webhook's author id names no user, so it is never a mention.
-      return { card: (await atQueue(carder.call('POST', `/channels/${queue}/messages`, queueCard({
+      return { card: (await atQueue(carder.call('POST', `/channels/${queue}/messages`, { ...queueCard({
         guildId: env.GUILD_ID, forumId: latest.parent_id, postId: t.id,
         author: author ? { name: personName(author), username: author.username, id: starter.webhook_id ? null : author.id } : null,
         client: info.client, type: info.type, starterGone: !starter,
-      })))).id };
+      }), nonce: `c${t.id}`, enforce_nonce: true }))).id };
     };
     let active;
     try {
-      active = (await discord.call('GET', `/guilds/${env.GUILD_ID}/threads/active`)).threads || [];
+      if (ringPost) {
+        const ch = await discord.getChannel(ringPost);
+        active = THREAD_TYPES.includes(ch.type) && String(ch.guild_id) === String(env.GUILD_ID) ? [ch] : [];
+      } else active = (await discord.call('GET', `/guilds/${env.GUILD_ID}/threads/active`)).threads || [];
     } catch (err) {
       errors.push('the active posts');
       throw err;
@@ -293,6 +308,7 @@ export async function scan(env, deps = {}) {
       .filter((t) => forumIds.includes(t.parent_id))
       .filter((t) => snowflakeMs(t.id) > since && BigInt(t.id) > mark(through, t.parent_id))
       .filter((t) => !(t.thread_metadata && (t.thread_metadata.locked || t.thread_metadata.archived)))
+      .filter((t) => ringPost || !env.DOORBELL_SECRET || now - snowflakeMs(t.id) >= YOUNG_MS)
       .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
     // Posts past the greeting mark are new: their reads and greetings never
     // wait behind an older post's card retry.
@@ -325,6 +341,11 @@ export async function scan(env, deps = {}) {
     // record says so.
     const failed = async (t, rec, err) => {
       const greetedNow = !!(rec && rec.greeting);
+      if (ringPost) {
+        log(`ring for post ${t.id} left for the scan: ${err.message}`);
+        left++;
+        return { greeted: greetedNow, finished: false };
+      }
       if (!rec && !(err instanceof BudgetSpent) && now - snowflakeMs(t.id) >= UNREAD_GIVE_UP_MS) {
         log(`post ${t.id} skipped: its record could not be read: ${err.message}`);
         errors.push(`post ${t.id} (its saved record thread:${t.id} could not be read)`);
@@ -422,7 +443,7 @@ export async function scan(env, deps = {}) {
           }
           let id = seen.greeting && seen.greeting.id;
           if (!id) {
-            id = (await greeter.call('POST', `/channels/${t.id}/messages`, greetingMessage())).id;
+            id = (await greeter.call('POST', `/channels/${t.id}/messages`, greetingMessage(t.id))).id;
             greeted.push(t.id);
           }
           // Saved on its own, before the card: a later pass that reads it
@@ -500,7 +521,7 @@ export async function scan(env, deps = {}) {
       || JSON.stringify(gaveUp) !== JSON.stringify(state.gaveUp || [])
       || (next.error && next.error.text) !== (state.error && state.error.text)
       || now - (Number(state.last) || 0) >= HEARTBEAT_MS;
-    if (changed) await kv.put('scan:state', JSON.stringify(next));
+    if (changed && !ringPost) await kv.put('scan:state', JSON.stringify(next));
   }
   return { greeted, left };
 }

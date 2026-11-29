@@ -2,6 +2,9 @@
 # with thousands of bot issues (README, Known limits).
 # Secrets (never in this file), set once with `npx wrangler@3 secret put <NAME>`:
 #   DISCORD_PUBLIC_KEY, DISCORD_BOT_TOKEN, GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY
+# Optional: DOORBELL_SECRET, the doorbell's shared secret (README, The
+# doorbell). Set it only while a doorbell runs: it also makes the scan leave
+# posts under 30 seconds old to the doorbell.
 name = "discord-issue-bot"
 main = "src/worker.js"
 compatibility_date = "2025-06-01"

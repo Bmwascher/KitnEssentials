@@ -2808,3 +2808,130 @@ test('Send on an added post answers that it was added, and reads no issue', asyn
   assert.equal(j.data.content, SAID);
   assert.equal(f2.calls.length, 0, 'press: no call');
 });
+
+// The doorbell's ring: POST /doorbell with the shared secret and a post id.
+const RING_T0 = Date.UTC(2026, 10, 29, 12);
+const RING_POST = ((BigInt(RING_T0 + 60000) - 1420070400000n) << 22n).toString();
+const ringNow = () => RING_T0 + 72000;
+const ringKv = (init = { 'scan:since': String(RING_T0), 'scan:state': JSON.stringify({ last: RING_T0 }) }) => {
+  const kv = fakeKv(init);
+  kv.reads = 0;
+  const get = kv.get;
+  kv.get = (k) => { kv.reads++; return get(k); };
+  return kv;
+};
+const ringEnv = (kv, over = {}) => ({
+  ...env, FORUMS: '{"900":{"client":"Retail","type":"Bug"}}', STATE: kv, QUEUE_CHANNEL_ID: '556', DOORBELL_SECRET: 's3cret', ...over,
+});
+const ringRequest = (body, auth = 'Bearer s3cret') => new Request('https://bot.example/doorbell', {
+  method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), headers: auth === null ? {} : { Authorization: auth },
+});
+// The post as Discord shows it, its first message, and the bot's sends;
+// `fail` maps a channel id to the status its message sends answer with.
+function ringDiscord({ channel = {}, fail = {} } = {}) {
+  let n = 0;
+  const post = { id: RING_POST, type: 11, guild_id: '1', parent_id: '900', thread_metadata: { archived: false }, ...channel };
+  return fakeFetch([
+    ['GET', /\/users\/@me$/, () => ({ id: 'b' })],
+    ['GET', /\/guilds\/1\/threads\/active$/, () => ({ threads: [post] })],
+    ['GET', new RegExp(`/channels/${RING_POST}$`), () => post],
+    ['GET', /\/channels\/\d+\/messages\?limit=100$/, (b, url) => (url.includes(`/${RING_POST}/`) ? [{ id: RING_POST, author: { id: '42', username: 'pat' } }] : [])],
+    ['POST', /\/channels\/\d+\/messages$/, (b, url) => {
+      const id = /channels\/(\d+)\//.exec(url)[1];
+      return fail[id] ? new Response('{"message":"no"}', { status: fail[id] }) : { id: `m${++n}` };
+    }],
+  ]);
+}
+const ringDeps = (f) => ({ fetch: f, now: ringNow, sleep: async () => {}, log: () => {} });
+
+test('a ring without the right secret answers 401 and reads nothing', async () => {
+  for (const [secret, auth] of [[undefined, 'Bearer s3cret'], ['s3cret', 'Bearer wrong!'], ['s3cret', 'Bearer s3cretandmore'], ['s3cret', null]]) {
+    const kv = ringKv();
+    const f = ringDiscord();
+    const req = ringRequest({ post: RING_POST }, auth);
+    const r = await handle(req, ringEnv(kv, { DOORBELL_SECRET: secret }), ctxFor(), ringDeps(f));
+    assert.equal(r.status, 401, `${secret} / ${auth}`);
+    assert.equal(await r.text(), 'bad secret');
+    assert.deepEqual([f.calls.length, kv.reads, req.bodyUsed], [0, 0, false]);
+  }
+});
+
+test('a ring whose body names no post id answers 400', async () => {
+  for (const body of ['not json', 'null', [RING_POST], { post: [RING_POST] }, { post: Number(RING_POST) }, { post: { id: RING_POST } }, { post: '12a' }, { post: '' }, {}]) {
+    const f = ringDiscord();
+    const r = await handle(ringRequest(body), ringEnv(ringKv()), ctxFor(), ringDeps(f));
+    assert.equal(r.status, 400, JSON.stringify(body));
+    assert.equal(f.calls.length, 0);
+  }
+});
+
+test('a ring before the scan has started answers skipped and writes nothing', async () => {
+  const kv = ringKv({});
+  const r = await handle(ringRequest({ post: RING_POST }), ringEnv(kv), ctxFor(), ringDeps(ringDiscord()));
+  assert.deepEqual(await r.json(), { skipped: true });
+  assert.deepEqual([...kv.m.keys()], []);
+});
+
+test('a ring greets a new post and posts its card at once, with their nonces, and leaves the scan state alone', async () => {
+  const kv = ringKv();
+  const state = kv.m.get('scan:state');
+  const f = ringDiscord();
+  const r = await handle(ringRequest({ post: RING_POST }), ringEnv(kv), ctxFor(), ringDeps(f));
+  assert.deepEqual(await r.json(), { greeted: [RING_POST], left: 0 });
+  const [greeting, card, ...more] = f.find('POST', /\/messages$/);
+  assert.deepEqual(more, []);
+  assert.deepEqual([greeting.url.split('/').at(-2), greeting.body.nonce, greeting.body.enforce_nonce], [RING_POST, `g${RING_POST}`, true]);
+  assert.deepEqual([card.url.split('/').at(-2), card.body.nonce, card.body.enforce_nonce], ['556', `c${RING_POST}`, true]);
+  assert.deepEqual(JSON.parse(kv.m.get(`thread:${RING_POST}`)), { greeting: 'm1', buttonless: true, card: 'm2' });
+  assert.equal(kv.m.get('scan:state'), state);
+  assert.equal(f.find('GET', /\/threads\/active$/).length, 0, 'the ring reads only its post');
+});
+
+test('a ring for a thread outside the forums, of another server, or for a channel that is no thread sends nothing', async () => {
+  for (const channel of [{ parent_id: '901' }, { guild_id: '2' }, { type: 0 }]) {
+    const kv = ringKv();
+    const f = ringDiscord({ channel });
+    const r = await handle(ringRequest({ post: RING_POST }), ringEnv(kv), ctxFor(), ringDeps(f));
+    assert.deepEqual(await r.json(), { greeted: [], left: 0 }, JSON.stringify(channel));
+    assert.equal(f.find('POST', /\/messages$/).length, 0);
+    assert.equal(kv.m.has(`thread:${RING_POST}`), false);
+  }
+});
+
+test('a ring whose greeting fails saves nothing and leaves the post to the scan, which greets it once', async () => {
+  const kv = ringKv();
+  const f = ringDiscord({ fail: { [RING_POST]: 500 } });
+  const r = await handle(ringRequest({ post: RING_POST }), ringEnv(kv), ctxFor(), ringDeps(f));
+  assert.deepEqual(await r.json(), { greeted: [], left: 1 });
+  assert.equal(kv.m.has(`thread:${RING_POST}`), false);
+  const later = ringDiscord();
+  await scheduled({ cron: CRONS.scan }, ringEnv(kv), ctxFor(), { ...ringDeps(later), now: () => RING_T0 + 120000 });
+  assert.deepEqual(later.find('POST', /\/messages$/).map((c) => c.url.split('/').at(-2)), [RING_POST, '556']);
+  assert.deepEqual(JSON.parse(kv.m.get(`thread:${RING_POST}`)), { greeting: 'm1', buttonless: true, card: 'm2' });
+});
+
+test('a ring whose card fails keeps the greeting, and the scan then posts the card alone or gives up on it', async () => {
+  for (const status of [500, 403]) {
+    const kv = ringKv();
+    const f = ringDiscord({ fail: { 556: status } });
+    const r = await handle(ringRequest({ post: RING_POST }), ringEnv(kv), ctxFor(), ringDeps(f));
+    assert.deepEqual(await r.json(), { greeted: [RING_POST], left: 1 }, `queue ${status}`);
+    assert.deepEqual(JSON.parse(kv.m.get(`thread:${RING_POST}`)), { greeting: 'm1', buttonless: true });
+    const later = ringDiscord({ fail: status === 403 ? { 556: 403 } : {} });
+    await scheduled({ cron: CRONS.scan }, ringEnv(kv), ctxFor(), { ...ringDeps(later), now: () => RING_T0 + 120000 });
+    assert.deepEqual(later.find('POST', /\/messages$/).map((c) => c.url.split('/').at(-2)), ['556'], 'no second greeting');
+    const rec = JSON.parse(kv.m.get(`thread:${RING_POST}`));
+    if (status === 500) assert.equal(rec.card, 'm1');
+    else {
+      assert.ok(rec.cardSkipped, 'the scan gives up on the card');
+      assert.deepEqual(JSON.parse(kv.m.get('scan:state')).gaveUp.map((g) => g.post), [RING_POST]);
+    }
+  }
+});
+
+test('a ring for a post deleted before its read fails with no write', async () => {
+  const kv = ringKv();
+  const f = fakeFetch([['GET', /\/channels\/\d+$/, () => new Response('{"message":"Unknown Channel"}', { status: 404 })]]);
+  await assert.rejects(handle(ringRequest({ post: RING_POST }), ringEnv(kv), ctxFor(), ringDeps(f)));
+  assert.deepEqual([...kv.m.keys()].sort(), ['scan:since', 'scan:state']);
+});

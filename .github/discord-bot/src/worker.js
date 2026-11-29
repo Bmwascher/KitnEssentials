@@ -1,7 +1,8 @@
-// Cloudflare Worker that answers Discord interactions over HTTP (no gateway,
-// no always-on server). Two ways in, one form: the "Send to GitHub" button on
-// a post's card in the staff queue channel (approved roles), or right-click a
-// post > Apps > "Send to GitHub" (moderators). A press on a post already
+// Cloudflare Worker that answers Discord interactions over HTTP. Two ways in,
+// one form: the "Send to GitHub" button on a post's card in the staff queue
+// channel (approved roles), or right-click a post > Apps > "Send to GitHub"
+// (moderators). An optional doorbell program (gateway/) also rings it when a
+// post is made, for that post's greeting and card. A press on a post already
 // filed answers "Already tracked" instead of opening the form. Submitting the
 // form files the issue and replies to the filed message in the post.
 import {
@@ -21,6 +22,7 @@ import { scan, daily, CRONS, SEND_BUTTON, readStrict, saveIssueRecord, hasButton
 import { setupCheck, setupLines, fitLines, NEEDED_BITS, configProblems } from './setup.js';
 
 export const COMMAND_NAME = 'Send to GitHub';
+const DOORBELL_PATH = '/doorbell';
 export const CHECK_COMMAND = 'bot-check';
 export const MOVE_COMMAND = 'Move post';
 export const ADD_COMMAND = 'Add to issue';
@@ -1678,11 +1680,35 @@ function gate(interaction, env, { no, badIds = BAD_IDS, noRoles: none = '', foru
   return { cfg, ids };
 }
 
+// Compares hashes, every byte, so the time taken shows neither the
+// secret's content nor its length.
+async function sameSecret(given, want) {
+  const hash = (v) => crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)).then((b) => new Uint8Array(b));
+  const [a, b] = await Promise.all([hash(given), hash(want)]);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+// The doorbell's ring: one post's greeting and card now (scan.js, `post`).
+async function ring(request, env, deps) {
+  const secret = env.DOORBELL_SECRET;
+  if (!secret || !(await sameSecret(request.headers.get('Authorization') || '', `Bearer ${secret}`))) {
+    return new Response('bad secret', { status: 401 });
+  }
+  const body = await request.json().catch(() => null);
+  // isDiscordId reads any value as a string, so the type comes first.
+  const post = body && typeof body === 'object' ? body.post : undefined;
+  if (typeof post !== 'string' || !isDiscordId(post)) return new Response('no post id', { status: 400 });
+  return json(await scan(env, deps, { post }));
+}
+
 export async function handle(request, env, ctx, deps = { fetch: (...a) => fetch(...a) }) {
   // Discord's 3 s for the first answer runs from here: reading the body and
   // checking the signature count against it. Every path's deadlines count
   // from this moment: the press, the right-click form and the filing.
   const t0 = Date.now();
+  if (request.method === 'POST' && new URL(request.url).pathname === DOORBELL_PATH) return ring(request, env, deps);
   if (request.method !== 'POST') return new Response('ok');
   const body = await request.text();
   const ok = await verifyDiscord(env.DISCORD_PUBLIC_KEY,

@@ -79,8 +79,9 @@ test('each new post gets the buttonless greeting and one queue card, once', asyn
   const [greeting, card, ...more] = f.find('POST', /\/messages$/);
   assert.deepEqual(more, [], 'once');
   assert.match(greeting.url, new RegExp(`/channels/${post}/messages$`));
-  assert.deepEqual(greeting.body, { content: GREETING, allowed_mentions: { parse: [] } });
+  assert.deepEqual(greeting.body, { content: GREETING, allowed_mentions: { parse: [] }, nonce: `g${post}`, enforce_nonce: true });
   assert.match(card.url, /\/channels\/556\/messages$/);
+  assert.deepEqual([card.body.nonce, card.body.enforce_nonce], [`c${post}`, true]);
   // The post and its poster are Discord mentions: the scan passes the post's id and the poster's user id.
   assert.equal(card.body.content, `**New post in <#900>:** <#${post}>\nby <@42> (\`kira_99\`) · Bug · Retail`);
   assert.deepEqual(card.body.components[0].components.map((b) => b.custom_id || b.url), [`send:${post}`, `add:${post}`, `move:${post}`, `https://discord.com/channels/1/${post}`]);
@@ -960,4 +961,22 @@ test('a post the bot moved here gets no greeting and no card; another app\'s web
   const f = discord({ active: [{ id: post, parent_id: '900' }], said: { [post]: [{ id: post, author: { id: '42', username: 'pat' } }] } });
   await scan(baseEnv(kv), { fetch: f, now: () => T0 + 5 * 60000, log: () => {} });
   assert.equal(f.find('GET', /\/applications\/@me$/).length, 0);
+});
+
+test('while the doorbell is set up the scan leaves a post under 30 seconds old to it, and greets it once it is older', async () => {
+  const post = idAt(T0 + 60000);
+  const at = T0 + 70000;
+  for (const [secret, greetedFirst] of [['s', false], [undefined, true]]) {
+    const kv = started(T0);
+    const f = discord({ active: [{ id: post, parent_id: '900' }] });
+    const env = { ...baseEnv(kv), DOORBELL_SECRET: secret };
+    await scan(env, { fetch: f, now: () => at, log: () => {} });
+    assert.equal(f.find('POST', /\/messages$/).length > 0, greetedFirst, `secret ${JSON.stringify(secret)}`);
+    if (!greetedFirst) {
+      assert.equal((stateOf(kv).through || {})['900'], undefined, 'the marks stay behind it');
+      assert.equal((stateOf(kv).greeted || {})['900'], undefined);
+      await scan(env, { fetch: f, now: () => at + 60000, log: () => {} });
+      assert.deepEqual(f.find('POST', /\/messages$/).map((c) => c.url.split('/').at(-2)), [post]);
+    }
+  }
 });
