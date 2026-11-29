@@ -343,12 +343,15 @@ export function neutralize(text) {
       const fence = '`'.repeat(Math.max(3, longest + 1));
       out.push([fence + (word ? word[2] : ''), ...body.map((l) => l.replace(/<!--/g, `<${ZWSP}!--`)), fence].join('\n'));
     }
-    // Without its leading spaces, the rest cannot become indented code.
+    // Without its leading spaces, the rest cannot become indented code. Only
+    // three more backticks there open a block, as in Discord; anything else
+    // is text.
     const rest = at >= 0 ? lines[end].slice(at + 3).trimStart() : '';
-    if (rest) {
+    i = end;
+    if (rest.startsWith('```')) {
       lines[end] = rest;
       i = end - 1;
-    } else i = end;
+    } else if (rest) prose.push(rest);
   }
   flush();
   return out.join('\n');

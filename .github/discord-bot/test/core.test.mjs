@@ -208,8 +208,11 @@ test('a fenced code block keeps what the player typed, between fence lines the b
     // A backtick block ends at the next three backticks, anywhere on a line, as in Discord;
     // the rest of that line is text again.
     [`${fence(3)}\nx\n  ${fence(4)}\n@y <b>`, `${fence(3)}\nx\n${fence(3)}\n\\\`\n@\u200By &lt;b>`],
-    [`${fence(3)}\nerror <!-- x${fence(3)}    @y\nmid\n${fence(3)}\nb\n${fence(3)}`, `${fence(3)}\nerror <​!-- x\n${fence(3)}\n@​y\nmid\n${fence(3)}\nb\n${fence(3)}`],
-    [`${fence(3)}\nx\n\t${fence(3)}\n@y`, `${fence(3)}\nx\n${fence(3)}\n@​y`],
+    [`${fence(3)}\nerror <!-- x${fence(3)}    @y\nmid\n${fence(3)}\nb\n${fence(3)}`, `${fence(3)}\nerror <\u200B!-- x\n${fence(3)}\n@\u200By\nmid\n${fence(3)}\nb\n${fence(3)}`],
+    [`${fence(3)}\nx\n\t${fence(3)}\n@y`, `${fence(3)}\nx\n${fence(3)}\n@\u200By`],
+    // Only three more backticks there open a block, as in Discord; tildes stay text.
+    [`${fence(3)}\nx ${fence(3)} ~~~ Notes\nmid`, `${fence(3)}\nx \n${fence(3)}\n\\~\\~\\~ Notes\nmid`],
+    [`${fence(3)}\nx${fence(6)}\nmid\n${fence(3)}`, `${fence(3)}\nx\n${fence(3)}\n${fence(3)}\nmid\n${fence(3)}`],
     // A tilde block ends only at a line of tildes; a backtick line inside stays, and the bot's fence outruns it.
     [`~~~\nx\n${fence(3)}\n@y <b>\n~~~`, `${fence(4)}\nx\n${fence(3)}\n@y <b>\n${fence(4)}`],
     // Windows and old Mac line endings are line endings.
@@ -218,7 +221,7 @@ test('a fenced code block keeps what the player typed, between fence lines the b
     // Text on the fence line other than one language word is the block's first line, as Discord shows it.
     [`${fence(3, 'Version: 1.2')}\na\n${fence(3)}\nmid\n${fence(3)}\nb\n${fence(3)}`, `${fence(3)}\nVersion: 1.2\na\n${fence(3)}\nmid\n${fence(3)}\nb\n${fence(3)}`],
     [`${fence(3, '  x = 1  ')}\ny\n${fence(3)}`, `${fence(3)}\n  x = 1\ny\n${fence(3)}`],
-    [`${fence(3, 'lua <!-- title')}\n<b>`, `${fence(3)}\nlua <​!-- title\n<b>\n${fence(3)}`],
+    [`${fence(3, 'lua <!-- title')}\n<b>`, `${fence(3)}\nlua <\u200B!-- title\n<b>\n${fence(3)}`],
   ]) assert.equal(C.neutralize(text), want, text);
 });
 
