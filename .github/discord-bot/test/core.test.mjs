@@ -57,17 +57,50 @@ test('post title loses typed [..] prefixes, and a renamed post the bot\'s prefix
   assert.equal(C.cleanPostTitle('[Bug] Bags \u202Ebroken'), 'Bags broken');
 });
 
-test('body: a table names both people, then the quoted report, with the hidden lines last', () => {
-  const body = C.buildBody({ content: 'line one\nline two', reporter: { name: 'Kira', username: 'kira_99', id: '42' },
-    sender: { name: 'Bite', username: 'bite.mod', id: '5' }, threadUrl: 'https://discord.com/channels/1/2', attachments: [{}],
-    threadId: '2', messageId: '800', templateLine: 'Area missing' });
+const PEOPLE = [
+  '| Reporter | [Kira](https://discord.com/users/42) (`kira_99`) |', '| --- | --- |',
+  '| Filed by | [Bite](https://discord.com/users/5) (`bite.mod`) |',
+  '| Discord post | [Open the post](https://discord.com/channels/1/2) |',
+];
+const KIRA = { reporter: { name: 'Kira', username: 'kira_99', id: '42' }, sender: { name: 'Bite', username: 'bite.mod', id: '5' }, threadUrl: 'https://discord.com/channels/1/2' };
+
+test('body: template answers go under the Bug form headings, the post folds below, then the people and the hidden lines', () => {
+  const content = 'AES Version: 5.0.113\nAUI Version: 30.2\nUpdated addons outside of game? (Yes/No): Yes\nIssue Details: The bank tabs overlap.\nWhat you expected:\nThey stay apart.\nSteps to Reproduce: Open the bank.\nSupporting Screenshots:';
+  const fields = ['AES Version', 'AUI Version', 'Updated addons outside of game', 'Issue Details', 'What you expected', 'Steps to Reproduce', 'Supporting Screenshots'];
+  const body = C.buildBody({ ...KIRA, content, attachments: [{}], threadId: '2', messageId: '800', type: 'Bug', client: 'Retail',
+    check: C.templateCheck(content, fields, 1) });
   assert.equal(body, [
-    '| Reporter | [Kira](https://discord.com/users/42) (`kira_99`) |', '| --- | --- |',
-    '| Filed by | [Bite](https://discord.com/users/5) (`bite.mod`) |',
-    '| Discord post | [Open the post](https://discord.com/channels/1/2) |',
-    '', '## Report', '', '> line one', '> line two',
-    '', '1 attachment(s) on the Discord post (open the post to see them; Discord image links expire).',
-    '', 'Template check (advisory): Area missing',
+    '## What happens', '', '> The bank tabs overlap.',
+    '', '## Expected', '', '> They stay apart.',
+    '', '## How it was found', '', '> Open the bank.',
+    '', '## Where', '', '> AES Version: 5.0.113', '> AUI Version: 30.2', '> Updated addons outside of game: Yes',
+    '', 'Retail · 1 attachment(s) on the Discord post (open the post to see them; Discord image links expire).',
+    '', '<details><summary>Original post</summary>', '', ...content.split('\n').map((l) => `> ${l}`), '', '</details>',
+    '', ...PEOPLE,
+    '', '<!-- discord-message: 800 -->', '<!-- discord-thread: 2 reporter: 42 -->',
+  ].join('\n'));
+  assert.deepEqual(C.parseMarker(body), { threadId: '2', reporterId: '42' });
+});
+
+test('body: a feature\'s answers go under the Feature form headings', () => {
+  const content = 'Area: Bags\nMy idea or feedback:\nSort by color.\nWhy it matters:\nFaster to find things.\nScreenshots: none';
+  const body = C.buildBody({ ...KIRA, content, threadId: '2', type: 'Feature', client: 'All',
+    check: C.templateCheck(content, C.DEFAULT_TEMPLATES.Feature) });
+  assert.equal(body.split('\n<details>')[0], [
+    '## What a player notices', '', '> Sort by color.',
+    '', '## Why', '', '> Faster to find things.',
+    '', '## Where', '', '> Area: Bags', '', 'All', '',
+  ].join('\n'));
+});
+
+test('body: a post with no template answers keeps its whole quote under the first heading, with no fold', () => {
+  const body = C.buildBody({ ...KIRA, content: 'line one\nline two', attachments: [{}],
+    threadId: '2', messageId: '800', type: 'Bug', templateLine: 'Area unsure', check: C.templateCheck('line one\nline two', ['Area']) });
+  assert.equal(body, [
+    '## What happens', '', '> line one', '> line two',
+    '', '## Where', '', '1 attachment(s) on the Discord post (open the post to see them; Discord image links expire).',
+    '', 'Template check (advisory): Area unsure',
+    '', ...PEOPLE,
     '', '<!-- discord-message: 800 -->', '<!-- discord-thread: 2 reporter: 42 -->',
   ].join('\n'));
   assert.deepEqual(C.parseMarker(body), { threadId: '2', reporterId: '42' });
@@ -82,7 +115,7 @@ test('body: a table names both people, then the quoted report, with the hidden l
 });
 
 test('a hostile name stays one row of text: no Markdown, mention or reordering', () => {
-  const row = (body) => body.split('\n')[0];
+  const row = (body) => body.split('\n').find((l) => l.startsWith('| Reporter'));
   for (const [name, want] of [
     ['a|b', 'a\\|b'], ['x]y', 'x\\]y'], ['**x**', '\\*\\*x\\*\\*'], ['_b_', '\\_b\\_'],
     ['@org/team', '@\u200Borg/team'], ['<!--', '&lt;!--'],

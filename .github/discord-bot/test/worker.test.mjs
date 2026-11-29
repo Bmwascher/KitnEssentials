@@ -125,7 +125,7 @@ test('submitting files the issue, tags the post Triaged and tells the player', a
 
   assert.equal(created.title, '[ONE] [Retail] [Bug] [Bags] Bags overlap after resize');
   assert.match(created.body, /> My bags overlap\n> after resize/);
-  assert.match(created.body, /^\| Reporter \| \[Pat\]\(https:\/\/discord\.com\/users\/42\) \|\n/);
+  assert.match(created.body, /^\| Reporter \| \[Pat\]\(https:\/\/discord\.com\/users\/42\) \|\n/m);
   assert.match(created.body, /\n\| Filed by \| \[moddy\]\(https:\/\/discord\.com\/users\/5\) \(`moddy`\) \|\n/);
   assert.match(created.body, /\n\| Discord post \| \[Open the post\]\(https:\/\/discord\.com\/channels\/1\/700\) \|\n/);
   assert.match(created.body, /\n<!-- discord-message: 800 -->\n<!-- discord-thread: 700 reporter: 42 -->$/);
@@ -183,8 +183,9 @@ test('the issue names the reporter and the moderator by server name, profile lin
     const [res] = await Promise.all(ctx.jobs);
     assert.equal(res.created, 17, why);
     const lines = created.body.split('\n');
-    assert.equal(lines[0], reporterRow, why);
-    assert.equal(lines[2], '| Filed by | [Bite](https://discord.com/users/5) (`moddy`) |', why);
+    const at = lines.findIndex((l) => l.startsWith('| Reporter'));
+    assert.equal(lines[at], reporterRow, why);
+    assert.equal(lines[at + 2], '| Filed by | [Bite](https://discord.com/users/5) (`moddy`) |', why);
     assert.equal(f.find('GET', /\/guilds\/1\/members\/99$/).length, 0, why);
   }
 });
@@ -994,7 +995,7 @@ test('the template check reads the forum\'s pinned template, and falls back to t
   for (const [link, answer, body, told, raw] of [
     [LINK, () => ({ id: '961', content: pinned }), /Template check \(advisory\): Screenshots missing$/m, /^Created ONE #17: u Template: Screenshots missing\.$/, null],
     // An optional field left blank is no gap, in the issue or the reply.
-    [LINK, () => ({ id: '961', content: pinned.replace('Screenshots:', 'Screenshots (optional):') }), /Template check \(advisory\): every field present$/m, /^Created ONE #17: u$/, null],
+    [LINK, () => ({ id: '961', content: pinned.replace('Screenshots:', 'Screenshots (optional):') }), /^## What happens\n\n> bags overlap\n\n## Where\n\nRetail\n\n<details>/m, /^Created ONE #17: u$/, null],
     [LINK, () => new Response('{"message":"Missing Access"}', { status: 403 }), /Template check \(advisory\): Addon version unsure/, /\(the bot may not read the template message; check its access to that post, so the default fields were checked\)/, /template read failed: .*403.*Missing Access/],
     [LINK, () => ({ id: '961', content: 'Welcome! Read the rules first.' }), /Template check \(advisory\): Addon version unsure/, /the forum's pinned template has no labels, so the default fields were checked/, null],
     // A post's link pasted instead of the message's: nothing is read.
@@ -1242,7 +1243,7 @@ test('filing a moved post names its player, ends with the copy line and pings th
   const ctx = ctxFor();
   await handle(await signed(form), { ...QUEUE, STATE: kv }, ctx, { fetch: f, installationToken: async () => 'inst' });
   assert.deepEqual(await Promise.all(ctx.jobs), [{ created: 17, notes: [] }]);
-  assert.match(created.body, /^\| Reporter \| \[Pat\]\(https:\/\/discord\.com\/users\/42\) \(`pat`\) \|\n/);
+  assert.match(created.body, /^\| Reporter \| \[Pat\]\(https:\/\/discord\.com\/users\/42\) \(`pat`\) \|\n/m);
   assert.match(created.body, /\n<!-- discord-copy -->\n<!-- discord-message: 700 -->\n<!-- discord-thread: 700 reporter: 42 -->$/);
   assert.equal(f.find('GET', /\/guilds\/1\/members\//).length, 0, 'the record names the player: no member read');
   const receipt = f.find('POST', /\/channels\/700\/messages$/)[0].body;

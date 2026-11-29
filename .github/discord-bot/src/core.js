@@ -468,20 +468,49 @@ export function movedBody(body, { guildId, newId, mover }) {
   return [...lines.slice(0, at), ...gap, ...added, ...(f ? lines.slice(f.end + 1) : [])].join('\n');
 }
 
+// The heading a template field's answer goes under, the hand-filed issue
+// forms' own; null for a screenshots field, which the attachment count covers.
+function sectionOf(field, type) {
+  if (/screenshot|image|visual/i.test(field)) return null;
+  if (/\bwhy\b|matters/i.test(field)) return 'Why';
+  if (/expect/i.test(field)) return 'Expected';
+  if (/step|reproduc|happen again/i.test(field)) return 'How it was found';
+  if (/version|updated|client|area|module|addon/i.test(field)) return 'Where';
+  return type === 'Feature' ? 'What a player notices' : 'What happens';
+}
+const SECTION_ORDER = ['What happens', 'What a player notices', 'Expected', 'How it was found', 'Why', 'Where'];
+
 // `reporter` and `sender` are { name, username, id }, any part missing;
-// `copied` marks an issue filed from a moved post's copy.
-export function buildBody({ content, reporter, sender, threadUrl, attachments, threadId, messageId, templateLine, copied = false }) {
-  const lines = [
+// `check` is templateCheck's result; `copied` marks an issue filed from a
+// moved post's copy. The template's answers go under the issue forms'
+// headings and the whole post folds below them; with no answers the post is
+// the first section. Where's answers keep their labels, one per line.
+export function buildBody({ content, reporter, sender, threadUrl, attachments, threadId, messageId, templateLine, type, client, check = [], copied = false }) {
+  const sections = new Map();
+  for (const c of check) {
+    const name = c.answer && sectionOf(c.field, type);
+    if (!name) continue;
+    if (!sections.has(name)) sections.set(name, []);
+    sections.get(name).push(name === 'Where' ? `${c.field}: ${c.answer.replace(/\n/g, ' ')}` : c.answer);
+  }
+  const answered = [...sections.keys()].some((k) => k !== 'Where');
+  if (!answered) sections.set(type === 'Feature' ? 'What a player notices' : 'What happens', [content]);
+  const lines = [];
+  for (const name of SECTION_ORDER.filter((k) => sections.has(k))) {
+    lines.push(`## ${name}`, '', quote(sections.get(name).join(name === 'Where' ? '\n' : '\n\n')), '');
+  }
+  const tail = [client, attachments && attachments.length ? `${attachments.length} attachment(s) on the Discord post (open the post to see them; Discord image links expire).` : null].filter(Boolean);
+  if (tail.length) {
+    if (!sections.has('Where')) lines.push('## Where', '');
+    lines.push(tail.join(' · '), '');
+  }
+  if (templateLine) lines.push(`Template check (advisory): ${templateLine}`, '');
+  if (answered) lines.push('<details><summary>Original post</summary>', '', quote(content), '', '</details>', '');
+  lines.push(
     `| Reporter | ${personCell(reporter)} |`, '| --- | --- |',
     `| Filed by | ${personCell(sender)} |`,
-    `| Discord post | [Open the post](${threadUrl}) |`,
-    '', '## Report', '', quote(content),
-  ];
-  if (attachments && attachments.length) {
-    lines.push('', `${attachments.length} attachment(s) on the Discord post (open the post to see them; Discord image links expire).`);
-  }
-  if (templateLine) lines.push('', `Template check (advisory): ${templateLine}`);
-  lines.push('');
+    `| Discord post | [Open the post](${threadUrl}) |`, '',
+  );
   if (copied) lines.push(COPY_MARK);
   if (messageId) lines.push(`<!-- discord-message: ${messageId} -->`);
   lines.push(marker({ threadId, reporterId: reporter && reporter.id }));
@@ -1045,7 +1074,7 @@ export function templateCheck(content, fields, attachments = 0) {
       rest.push(l);
     }
     const answer = rest.filter((l) => l && !isHint(l));
-    return { field, state: answer.length ? 'present' : 'missing' };
+    return answer.length ? { field, state: 'present', answer: answer.join('\n') } : { field, state: 'missing' };
   });
 }
 
