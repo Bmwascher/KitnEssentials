@@ -86,6 +86,9 @@ const GAVE_UP_KEPT_MS = 2 * 24 * 60 * 60 * 1000;
 const DAILY_ARCHIVED_MS = 30 * 24 * 60 * 60 * 1000;
 const DAILY_ARCHIVE_PAGES = 6;
 const ANSWERED = 'answered';
+// While a doorbell is set up (DOORBELL_SECRET), a post younger than this is
+// its ring's, and the scan takes it up only once it is older.
+const YOUNG_MS = 30 * 1000;
 
 export const GREETING = "Thanks for posting! A moderator will take a look soon, and we'll post updates here.";
 
@@ -296,6 +299,7 @@ export async function scan(env, deps = {}) {
       .filter((t) => forumIds.includes(t.parent_id))
       .filter((t) => snowflakeMs(t.id) > since && BigInt(t.id) > mark(through, t.parent_id))
       .filter((t) => !(t.thread_metadata && (t.thread_metadata.locked || t.thread_metadata.archived)))
+      .filter((t) => !env.DOORBELL_SECRET || now - snowflakeMs(t.id) >= YOUNG_MS)
       .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
     // Posts past the greeting mark are new: their reads and greetings never
     // wait behind an older post's card retry.

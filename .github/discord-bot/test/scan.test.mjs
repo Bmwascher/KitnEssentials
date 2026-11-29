@@ -962,3 +962,20 @@ test('a post the bot moved here gets no greeting and no card; another app\'s web
   await scan(baseEnv(kv), { fetch: f, now: () => T0 + 5 * 60000, log: () => {} });
   assert.equal(f.find('GET', /\/applications\/@me$/).length, 0);
 });
+
+test('while the doorbell is set up the scan leaves a post under 30 seconds old to it, and greets it once it is older', async () => {
+  const post = idAt(T0 + 60000);
+  const at = T0 + 70000;
+  for (const [secret, greetedFirst] of [['s', false], ['', true]]) {
+    const kv = started(T0);
+    const f = discord({ active: [{ id: post, parent_id: '900' }] });
+    const env = { ...baseEnv(kv), DOORBELL_SECRET: secret };
+    await scan(env, { fetch: f, now: () => at, log: () => {} });
+    assert.equal(f.find('POST', /\/messages$/).length > 0, greetedFirst, `secret ${JSON.stringify(secret)}`);
+    if (!greetedFirst) {
+      assert.equal((stateOf(kv).through || {})['900'], undefined, 'the mark stays behind it');
+      await scan(env, { fetch: f, now: () => at + 60000, log: () => {} });
+      assert.deepEqual(f.find('POST', /\/messages$/).map((c) => c.url.split('/').at(-2)), [post]);
+    }
+  }
+});
