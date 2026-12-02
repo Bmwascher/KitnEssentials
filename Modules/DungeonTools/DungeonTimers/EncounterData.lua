@@ -1014,7 +1014,7 @@ KE.EncounterData[3456] = {
         { parent = 1296216, baseAmount = 1311783.429, timeout = 60, displayText = "SHIELD" },
     },
     auraSounds = {
-        { spellID = 1296069, trigger = "added", unit = "player", name = "Regurgitate under you",    sound = "Gun1" },
+        { spellID = 1296069, trigger = "added", unit = "player", name = "Regurgitate under you",    sound = "Move" },
         { spellID = 1297876, trigger = "added", unit = "player", name = "Triple Shot on you",       sound = "Defensive" },
         { spellID = 1307915, trigger = "added", unit = "player", name = "Ravenous Stomp under you", sound = "Move" },
     },
@@ -1348,7 +1348,7 @@ KE.EncounterData[3102] = {
     auraSounds = {
         { spellID = 1214352, trigger = "added",   unit = "player", name = "Fire Bomb on you",             sound = "Clear Bomb" },
         { spellID = 474545,  trigger = "removed", unit = "player", name = "Murder in a Row Ended",        sound = "Feet" },
-        { spellID = 474740,  trigger = "added",   unit = "player", name = "Murder in a Row bleed on you", sound = "Gun1" },
+        { spellID = 474740,  trigger = "added",   unit = "player", name = "Murder in a Row bleed on you", sound = "Bleed" },
         { spellID = 474515,  trigger = "added",   unit = "player", name = "Heartstop Poison on you",      sound = "Dispel" },
         { spellID = 1218465, trigger = "added",   unit = "player", name = "Waiter Assignment",            sound = "Waiter" },
         { spellID = 1218466, trigger = "added",   unit = "player", name = "Cleaner Assignment",           sound = "Cleaner" },
@@ -1678,7 +1678,7 @@ KE.EncounterData[3200] = {
         { spellID = 1259365, trigger = "added", unit = "player", name = "Bloodthorn Roots on you",  sound = "Rooted" },
         { spellID = 1237091, trigger = "added", unit = "player", name = "Bloodthirsty Gaze on you", sound = "Fixated" },
         { spellID = 1237267, trigger = "added", unit = "player", name = "Incise on you",            sound = "Defensive" },
-        { spellID = 1272290, trigger = "added", unit = "player", name = "Crunched on you",          sound = "GGEZ" },
+        { spellID = 1272290, trigger = "added", unit = "player", name = "Crunched on you",          sound = "Debuffed" },
     },
 }
 
@@ -1716,7 +1716,7 @@ KE.EncounterData[3201] = {
     },
     auraSounds = {
         { spellID = 1239919, trigger = "added", unit = "player", name = "Lightfire Beams under you", sound = "Move" },
-        { spellID = 1239825, trigger = "added", unit = "player", name = "Lightfire on you",          sound = "Whisper" },
+        { spellID = 1239825, trigger = "added", unit = "player", name = "Lightfire on you",          sound = "Spread" },
     },
 }
 
@@ -1738,9 +1738,9 @@ KE.EncounterData[3202] = {
             timerSource = { kind = "Timer", isCooldown = true, policy = "estimated-impact", spanMode = "remaining-only", stopTolerance = 0.15, collisionPolicy = "refuse-unresolved-label", anchor = "timeline-finished" } },
     },
     auraSounds = {
-        { spellID = 1247746, trigger = "added",     unit = "player", name = "Thornspike bleed on you",          sound = "Gun1" },
-        { spellID = 1247052, trigger = "added",     unit = "player", name = "Lightbloom's Might: initial gain", sound = "Whisper" },
-        { spellID = 1247052, trigger = "increased", unit = "player", name = "Lightbloom's Might: extra stack",  sound = "Whisper" },
+        { spellID = 1247746, trigger = "added",     unit = "player", name = "Thornspike bleed on you",          sound = "Bleed" },
+        { spellID = 1247052, trigger = "added",     unit = "player", name = "Lightbloom's Might: initial gain", sound = "Dmg Amp" },
+        { spellID = 1247052, trigger = "increased", unit = "player", name = "Lightbloom's Might: extra stack",  sound = "Dmg Amp" },
         { spellID = 1246753, trigger = "added",     unit = "player", name = "Lightsap under you",               sound = "Move" },
         { spellID = 1246751, trigger = "added",     unit = "player", name = "Concentrated Lightbeam on you",    sound = "Gun1", disabled = true },
     },
