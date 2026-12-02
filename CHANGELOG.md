@@ -1,5 +1,17 @@
 # [Changelog](https://github.com/Bmwascher/KitnEssentials/blob/main/CHANGELOG.md)
 
+## v4.16.34
+
+### Dungeon Timers
+
+- Seven boss reminders play a callout that says what to do: Lightfire on
+  you plays "Spread" and Lightbloom's Might plays "Dmg Amp" instead of
+  "Whisper"; Regurgitate under you plays "Move", and the Murder in a Row
+  and Thornspike bleeds play "Bleed", instead of the plain ping. Crunched
+  on you plays "Debuffed". A sound you picked for a reminder stays
+
+---
+
 ## v4.16.33
 
 ### WoW Forever only
