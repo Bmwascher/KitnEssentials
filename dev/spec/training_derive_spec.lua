@@ -264,4 +264,31 @@ describe("What's Training data rules", function()
             assert.equals(row.want, #failed, row.name)
         end
     end)
+
+    it("_db2_csv keeps a line break inside quotes, and names the line an open quote starts on", function()
+        local spanning = { { ID = "1", Name_lang = "a\nb" }, { ID = "2", Name_lang = "c" } }
+        for _, row in ipairs({
+            { name = "LF", text = "ID,Name_lang\n1,\"a\nb\"\n2,c\n", want = spanning },
+            { name = "CRLF", text = "ID,Name_lang\r\n1,\"a\r\nb\"\r\n2,c\r\n", want = spanning },
+            { name = "blank lines skip outside quotes and stay inside them",
+                text = "ID,Name_lang\n\n1,\"a\n\nb\"\n\n2,c\n",
+                want = { { ID = "1", Name_lang = "a\n\nb" }, { ID = "2", Name_lang = "c" } } },
+            { name = "an open quote at the end of the file",
+                text = "ID,Name_lang\n1,\"a\nb\"\n2,\"c\nd\n",
+                err = TEMP_CSV .. " line 4: unterminated quoted field" },
+        }) do
+            local file = assert(io.open(TEMP_CSV, "wb"))
+            file:write(row.text)
+            file:close()
+            local ok, result = pcall(CSV.read, TEMP_CSV, { "ID", "Name_lang" })
+            os.remove(TEMP_CSV)
+            if row.err then
+                assert.is_false(ok, row.name)
+                assert.equals(row.err, result, row.name)
+            else
+                assert.is_true(ok, row.name .. ": " .. tostring(result))
+                assert.same(row.want, result, row.name)
+            end
+        end
+    end)
 end)

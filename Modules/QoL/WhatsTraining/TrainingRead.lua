@@ -34,6 +34,8 @@ function T.Store()
     store.prices = store.prices or {}
     store.skipped = store.skipped or {}
     store.kept = store.kept or {}
+    store.recipeReads = store.recipeReads or {}
+    store.recipeIgnored = store.recipeIgnored or {}
     return store
 end
 
@@ -72,6 +74,7 @@ function Read.Run()
     local services = Read.Services()
     local byKey = T.classData and Rules.SpellsByKey(T.classData.spells, T.NameOf)
     T.atProfession = IsTradeskillTrainer ~= nil and IsTradeskillTrainer() == true
+    if T.atProfession then T.Recipes.ReadTrainer(services) end
     if byKey and not T.atProfession and Rules.ReadPrices(services, byKey, T.Store().prices) then
         T.module:RebuildPlan()
     end
@@ -94,8 +97,16 @@ function Read.Count()
     return count
 end
 
+function Read.RecipeCount()
+    local count = 0
+    for _ in pairs(T.Store().recipeReads) do count = count + 1 end
+    return count
+end
+
 function Read.Forget()
     T.Store().prices = {}
+    T.Store().recipeReads = {}
     T.module:RebuildPlan()
     T.Panel.QueueDraw()
+    T.Recipes.QueueDraw()
 end

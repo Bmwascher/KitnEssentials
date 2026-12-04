@@ -638,6 +638,13 @@ describe("What's Training rules", function()
             { name = "talent not an id", data = withSpell({ 10, 1, 100, talent = {} }), want = false },
             { name = "masters not a list", data = withWeapon({ 20, 2, masters = true }), want = false },
             { name = "masters not names", data = withWeapon({ 20, 2, masters = { 1 } }), want = false },
+            { name = "a hole in the spells", data = { spells = { spell, nil, spell }, weapons = {} }, want = false },
+            { name = "a hole first in the spells", data = { spells = { nil, spell }, weapons = {} }, want = false },
+            { name = "a hole in the weapons", data = { spells = {}, weapons = { weapon, nil, weapon } }, want = false },
+            { name = "a hole in races", data = withSpell({ 10, 1, 100, races = { 1, nil, 2 } }), want = false },
+            { name = "a hole in masters", data = withWeapon({ 20, 2, masters = { "Ann", nil, "Bo" } }), want = false },
+            { name = "a hole in replaced spells", data = { spells = { spell }, weapons = {}, replaced = { [1] = { 5, nil, 6 } } },
+                want = false },
             { name = "not a table", data = "x", want = false },
         }) do
             assert.equals(row.want, Rules.ClassDataValid(row.data), row.name)
@@ -649,6 +656,7 @@ describe("What's Training rules", function()
             { name = "a row with no side", data = withNpc({ 1, 50, 50, "Ann", "t", "MAGE" }), want = false },
             { name = "a row with no title", data = withNpc({ 1, 50, 50, "Ann", nil, "MAGE", "A" }), want = false },
             { name = "a class that is neither", data = withNpc({ 1, 50, 50, "Ann", "t", 1, "A" }), want = false },
+            { name = "a hole in the trainers", data = { capitals = {}, npcs = { npc, nil, npc } }, want = false },
             { name = "not a table", data = "x", want = false },
         }) do
             assert.equals(row.want, Rules.RouteDataValid(row.data), row.name)

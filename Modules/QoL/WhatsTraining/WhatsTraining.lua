@@ -49,7 +49,16 @@ end
 ---------------------------------------------------------------------------------
 -- Data
 ---------------------------------------------------------------------------------
+local function IsRecipeSource(name)
+    return name:find(T.Recipes.SOURCE, 1, true) == 1
+end
+
 local function DataReady(name, data)
+    if IsRecipeSource(name) then
+        T.Recipes.DataReady(name, data)
+        if T.atTrainer then T.Read.Queue() end
+        return
+    end
     if name == ROUTE_SOURCE then
         T.Route.Narrow(data)
     else
@@ -62,7 +71,9 @@ local function DataReady(name, data)
 end
 
 local function DataFailed(name, text)
-    if name == ROUTE_SOURCE then
+    if IsRecipeSource(name) then
+        T.Recipes.DataFailed(name, text)
+    elseif name == ROUTE_SOURCE then
         T.Route.failed = true
     else
         T.loadFailure = text
@@ -74,6 +85,7 @@ local function DataFailed(name, text)
 end
 
 local function IsValidData(name, data)
+    if IsRecipeSource(name) then return KE.RecipeRules.DataValid(data) end
     if name == ROUTE_SOURCE then return Rules.RouteDataValid(data) end
     return Rules.ClassDataValid(data)
 end
@@ -121,7 +133,9 @@ function WT:PLAYER_REGEN_ENABLED()
     pending = {}
     if not T.active then return end
     T.Panel.AfterCombat()
-    for name in pairs(names) do self:LoadData(name) end
+    for name in pairs(names) do
+        if KE.RecipeRules.BuildAllowed(name, T.Recipes.IsOn()) then self:LoadData(name) end
+    end
 end
 
 function WT:RebuildPlan()
@@ -196,6 +210,7 @@ function WT:ApplySettings()
     if not T.active then return end
     if T.Panel.IsShown() then T.Swap.Scan() end
     T.Panel.Refresh()
+    T.Recipes.Apply()
 end
 
 function WT:OpenPanel()
@@ -220,7 +235,9 @@ function WT:ResetToDefaults()
 end
 
 function WT:OnThemeChanged()
-    if T.active then T.Panel.Repaint() end
+    if not T.active then return end
+    T.Panel.Repaint()
+    T.Recipes.Apply()
 end
 
 ---------------------------------------------------------------------------------
@@ -274,6 +291,7 @@ function WT:OnEnable()
     -- Only the chat line stays latched: a failed load tries again on each enable.
     T.loadFailure = nil
     T.Route.failed = nil
+    T.Recipes.ResetFailures()
     self:LoadData(CLASS_SOURCE .. T.classId)
     self:RebuildPlan()
     self:RegisterEvent("PLAYER_LEVEL_UP")
@@ -291,6 +309,7 @@ function WT:OnEnable()
     if trainer and trainer:IsShown() then self:TRAINER_SHOW() end
     RegisterLink()
     RefreshTrainAll()
+    T.Recipes.Apply()
 end
 
 function WT:OnDisable()
@@ -302,5 +321,6 @@ function WT:OnDisable()
     self:UnregisterAllEvents()
     T.Panel.HideAll()
     T.Toast.Hide()
+    T.Recipes.Teardown()
     RefreshTrainAll()
 end

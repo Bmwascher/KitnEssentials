@@ -91,6 +91,9 @@ local function Backdrop(target, color)
     target:SetBackdropBorderColor(BORDER_COLOR[1], BORDER_COLOR[2], BORDER_COLOR[3], BORDER_COLOR[4])
 end
 
+Panel.MakeText, Panel.Backdrop = MakeText, Backdrop
+Panel.WINDOW_COLOR, Panel.FIELD_COLOR = WINDOW_COLOR, FIELD_COLOR
+
 function Panel.MakeButton(parent, label, width, height, onClick)
     local button = CreateFrame("Button", nil, parent, "BackdropTemplate")
     button:SetSize(width, height)
