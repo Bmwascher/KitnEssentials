@@ -4,7 +4,7 @@ local KE = KitnEssentials:GetNamespace()
 KE.DataSources = KE.DataSources or {}
 KE.DataSources.RecipesProf393 = [==[
 return {
-build = "1.60.1.70938",
+build = "1.60.1.71139",
 trainers = {
 },
 rows = {

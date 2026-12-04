@@ -4,7 +4,7 @@ local KE = KitnEssentials:GetNamespace()
 KE.DataSources = KE.DataSources or {}
 KE.DataSources.RecipesProf186 = [==[
 return {
-build = "1.60.1.70938",
+build = "1.60.1.71139",
 trainers = {
 { 1432, 37, 47.8, "Brock Stoneseeker", "Listed trainer", false, "A" },
 { 1426, 69.2, 55.4, "Dank Drizzlecut", "Listed trainer", false, "A" },
@@ -35,14 +35,14 @@ rows = {
 { spell = 3304, skill = 65, creates = 3576, kinds = { "trainer" }, cost = 50, trainers = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17 }, tier = "agree" },
 { spell = 2658, skill = 75, creates = 2842, kinds = { "trainer" }, cost = 200, trainers = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17 }, tier = "agree" },
 { spell = 3307, skill = 125, creates = 3575, kinds = { "trainer" }, cost = 500, trainers = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17 }, tier = "agree" },
-{ spell = 1262975, skill = 140, exact = true, creates = 279948, item = 273097, kinds = { "drop", "vendor" }, listPrice = 1500, tier = "conflict" },
+{ spell = 1262975, skill = 140, exact = true, creates = 279948, item = 273097, kinds = { "drop" }, tier = "agree" },
 { spell = 3308, skill = 155, creates = 3577, kinds = { "trainer" }, cost = 2500, trainers = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17 }, tier = "agree" },
 { spell = 3569, skill = 165, creates = 3859, kinds = { "trainer" }, cost = 2500, trainers = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17 }, tier = "agree" },
 { spell = 10097, skill = 175, creates = 3860, kinds = { "trainer" }, cost = 5000, trainers = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17 }, tier = "agree" },
 { spell = 10098, skill = 230, creates = 6037, kinds = { "trainer" }, cost = 10000, trainers = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17 }, tier = "agree" },
 { spell = 16153, skill = 250, creates = 12359, kinds = { "trainer" }, cost = 20000, trainers = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17 }, tier = "agree" },
 { spell = 1249637, skill = 275, creates = 249726, kinds = { "trainer" }, cost = 50000, trainers = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17 }, tier = "agree" },
-{ spell = 1263071, skill = 300, exact = true, creates = 279952, item = 273122, tier = "item" },
+{ spell = 1263071, skill = 300, exact = true, creates = 279952, item = 273122, kinds = { "drop" }, tier = "agree" },
 { spell = 1306126, skill = 300, creates = 251291, kinds = { "trainer" }, cost = 50000, trainers = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17 }, tier = "agree" },
 { spell = 1213638, skill = 315, oneSkill = true, creates = 234003, item = 234278, tier = "absent" },
 { spell = 2657, creates = 2840, kinds = { "auto" }, tier = "oneB" },

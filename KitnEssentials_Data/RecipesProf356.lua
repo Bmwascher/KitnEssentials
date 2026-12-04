@@ -4,7 +4,7 @@ local KE = KitnEssentials:GetNamespace()
 KE.DataSources = KE.DataSources or {}
 KE.DataSources.RecipesProf356 = [==[
 return {
-build = "1.60.1.70938",
+build = "1.60.1.71139",
 trainers = {
 { 1429, 47.4, 62.2, "Lee Brown", "Listed trainer", false, "A" },
 { 1433, 21.8, 51, "Matthew Hooper", "Listed trainer", false, "A" },
@@ -34,8 +34,8 @@ trainers = {
 },
 rows = {
 { spell = 1229745, skill = 20, creates = 279967, kinds = { "trainer" }, also = { "quest" }, cost = 100, quests = { { 96050, "A" }, { 97904, "H" }, { 97920, "A" }, { 97932, "H" }, { 97943, "A" }, { 97956, "H" }, { 97967, "AH" } }, tier = "agree" },
-{ spell = 1262990, skill = 140, exact = true, creates = 279965, item = 273141, kinds = { "drop" }, tier = "oneB" },
-{ spell = 1262998, skill = 300, exact = true, creates = 279966, item = 273119, tier = "item" },
+{ spell = 1262990, skill = 140, exact = true, creates = 279965, item = 273141, kinds = { "drop" }, tier = "agree" },
+{ spell = 1262998, skill = 300, exact = true, creates = 279966, item = 273119, kinds = { "drop" }, tier = "agree" },
 },
 }
 ]==]
