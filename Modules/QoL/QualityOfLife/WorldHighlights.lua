@@ -27,10 +27,10 @@ local GetNamePlateForUnit = C_NamePlate.GetNamePlateForUnit
 local GetProfessionInfo = GetProfessionInfo
 local GetProfessions = GetProfessions
 local GetTime = GetTime
-local GetTooltipUnit = C_TooltipInfo and C_TooltipInfo.GetUnit
+local GetTooltipUnit = C_TooltipInfo.GetUnit
 local InCombatLockdown = InCombatLockdown
 local IsInInstance = IsInInstance
-local IsRelatedToQuest = C_QuestLog and C_QuestLog.UnitIsRelatedToActiveQuest
+local IsRelatedToQuest = C_QuestLog.UnitIsRelatedToActiveQuest
 local PlaySoundFile = PlaySoundFile
 local SetUnitCursorTexture = SetUnitCursorTexture
 local UIParent = UIParent
@@ -56,7 +56,7 @@ local UNIT = "softinteract"
 local PLATE_NAME = Rules.PLATE_CVAR:lower()
 local BOBBER = 35591
 local PROFESSION_OF = { ore = 186, herb = 182 }
-local QUEST_LINE = Enum.TooltipDataLineType and Enum.TooltipDataLineType.QuestObjective
+local QUEST_LINE = Enum.TooltipDataLineType.QuestObjective
 
 local REACH_CHECK = 0.15
 local SPARKLE_AGAIN = 1
@@ -222,7 +222,7 @@ end
 -- The session flag lives in a parent addon's saved table, so with the addon that
 -- runs sessions not loaded, a leftover flag is not a session.
 local function FishingHolds()
-    if not (C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded(FISHING_ADDON)) then return false end
+    if not C_AddOns.IsAddOnLoaded(FISHING_ADDON) then return false end
     return Rules.RivalHolds(_G.EllesmereUIDB)
 end
 
@@ -301,11 +301,7 @@ function WH:CheckRestore()
     -- The saved value is not readable until the client has loaded its CVars, and
     -- RestoreSoon's frame must be counted from the login event, past every handler
     -- of it, a rival's restore among them.
-    if EventUtil and EventUtil.ContinueOnVariablesLoaded and EventUtil.ContinueOnPlayerLogin then
-        EventUtil.ContinueOnVariablesLoaded(function() EventUtil.ContinueOnPlayerLogin(restore) end)
-    else
-        restore()
-    end
+    EventUtil.ContinueOnVariablesLoaded(function() EventUtil.ContinueOnPlayerLogin(restore) end)
 end
 
 function WH:HasRecords()
@@ -380,14 +376,12 @@ local function FirstQuestLine(unit)
 end
 
 local function ReadQuestLine()
-    if not GetTooltipUnit then return nil end
     local ok, text = pcall(FirstQuestLine, UNIT)
     if not ok then return nil end
     return text
 end
 
 local function ReadRelated()
-    if not IsRelatedToQuest then return false end
     local related = IsRelatedToQuest(UNIT)
     if issecretvalue(related) then return false end
     return related == true
@@ -411,7 +405,6 @@ local function ReadSkill(category)
 end
 
 local function ReadReach()
-    if not UnitIsInInteractRange then return true end
     local near = UnitIsInInteractRange(UNIT)
     if issecretvalue(near) then return false end
     return near and true or false
