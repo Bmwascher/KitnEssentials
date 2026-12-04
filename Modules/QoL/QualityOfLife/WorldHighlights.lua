@@ -59,6 +59,7 @@ local PROFESSION_OF = { ore = 186, herb = 182 }
 local QUEST_LINE = Enum.TooltipDataLineType.QuestObjective
 
 local REACH_CHECK = 0.15
+local PLATE_TRIES = 3
 local SPARKLE_AGAIN = 1
 local COMBAT_AGAIN = 0.5
 local SPARKLE_WATCH = { graphicsquality = true, raidgraphicsquality = true }
@@ -107,6 +108,7 @@ local shown = {}
 local stepPending, reachPending = 0, 0
 local burstLog = {}
 local plateOpen
+local plateTries = 0
 local waitingForPlate = false
 local restoreGen, sparkleRun, combatRun = 0, 0, 0
 local restoreWaiting, fishingWait = false, false
@@ -327,6 +329,9 @@ end
 
 function WH:SetPlate(open)
     if open == plateOpen then return end
+    -- A write that does not stick is tried PLATE_TRIES times per soft-target change,
+    -- fight start or apply, so another writer and this never trade writes each read.
+    if plateTries >= PLATE_TRIES then return end
     -- Past the cached state, so the rival test's table is spent only on a write.
     if self:HoldForRival() then return end
     local store = Store()
@@ -334,7 +339,11 @@ function WH:SetPlate(open)
     -- A pending write is retried by the Evaluate at combat end, and a refused one by
     -- the next plate write.
     local pending, done = RunOne(store, Rules.PLATE_CVAR, open and "1" or "0")
-    if pending or not done then return end
+    if pending then return end
+    if not done then
+        plateTries = plateTries + 1
+        return
+    end
     plateOpen = open
     if not open then self:StopWaiting() end
 end
@@ -815,6 +824,7 @@ end
 -- Event Handlers
 ---------------------------------------------------------------------------------
 function WH:OnSoftChanged()
+    plateTries = 0
     self:Release()
     self:Evaluate()
     self:SizeIcon()
@@ -843,6 +853,7 @@ end
 function WH:OnCombatStart()
     fighting = true
     combatRun = combatRun + 1
+    plateTries = 0
     if self:HoldForRival() then return end
     self:SetPlate(false)
     self:Release()
@@ -1011,6 +1022,7 @@ function WH:ApplySettings()
         self:WriteCVars()
     end
     self:StartWorld()
+    plateTries = 0
     self:Release()
     self:Evaluate()
     self:SizeIcon()
