@@ -599,6 +599,19 @@ describe("World Highlights rules", function()
         end)
     end)
 
+    describe("Repair", function()
+        it("puts a value or a table of the wrong type back to its default, one level deep", function()
+            local defaults = { Enabled = false, Brightness = 100, LookFor = "2", Show = { herb = true, ore = true } }
+            local db = { Enabled = "yes", Brightness = "bright", LookFor = "1", Show = { herb = "x", ore = false } }
+            Rules.Repair(db, defaults)
+            assert.same({ Enabled = false, Brightness = 100, LookFor = "1", Show = { herb = true, ore = false } }, db)
+            db = { Enabled = true, Brightness = 80, LookFor = "0", Show = "corrupt" }
+            Rules.Repair(db, defaults)
+            assert.same({ Enabled = true, Brightness = 80, LookFor = "0", Show = { herb = true, ore = true } }, db)
+            assert.are_not.equal(defaults.Show, db.Show)
+        end)
+    end)
+
     describe("RivalHolds", function()
         it("reads the held session and tolerates a malformed saved variable", function()
             for _, case in ipairs({

@@ -334,3 +334,27 @@ function Rules.RivalHolds(eui)
     if type(held) ~= "table" then return false end
     return held.reel ~= nil
 end
+
+---------------------------------------------------------------------------------
+-- Saved settings
+---------------------------------------------------------------------------------
+
+-- An imported profile is checked only by its block's type, so a value of the wrong
+-- type, or a table that is not one, goes back to its default. The defaults nest one
+-- level, and so does this.
+function Rules.Repair(db, defaults)
+    for key, default in pairs(defaults) do
+        local value = db[key]
+        if type(default) ~= "table" then
+            if type(value) ~= type(default) then db[key] = default end
+        elseif type(value) ~= "table" then
+            local copy = {}
+            for k, v in pairs(default) do copy[k] = v end
+            db[key] = copy
+        else
+            for k, v in pairs(default) do
+                if type(value[k]) ~= type(v) then value[k] = v end
+            end
+        end
+    end
+end

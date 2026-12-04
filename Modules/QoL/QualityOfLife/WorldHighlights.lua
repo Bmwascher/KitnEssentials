@@ -1048,6 +1048,9 @@ end
 ---------------------------------------------------------------------------------
 function WH:UpdateDB()
     self.db = KE.db.profile.WorldHighlights
+    -- An imported profile can carry a value of the wrong type, which the effect and the
+    -- page would both do arithmetic on.
+    Rules.Repair(self.db, KE:GetDefaultDB().profile.WorldHighlights)
     self:CheckRestore()
 end
 
