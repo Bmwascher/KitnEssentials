@@ -91,6 +91,7 @@ WH.standingBy = nil
 WH.restartNote = false
 WH.fishingDeferred = false
 WH.writesPending = false
+WH.applyDue = false
 -- Read by an in-game probe.
 WH.burstCount = 0
 
@@ -868,13 +869,12 @@ function WH:OnCombatEnd()
     self:SizeIcon()
 end
 
-function WH:OnLitRefresh()
-    if litPlate then self:Evaluate() end
-end
-
 -- A corpse's loot can arrive after every read, so the soft target's own loot change
--- reads it again. Any other unit's returns at the compare.
+-- reads it again. The place test comes first, as in Evaluate, and any other unit's
+-- loot returns at the compare.
 function WH:OnUnitLoot(_, guid)
+    FillFacts()
+    if not Rules.PlaceOpen(facts) then return end
     if issecretvalue(guid) or type(guid) ~= "string" then return end
     local soft = UnitGUID(UNIT)
     if issecretvalue(soft) or soft ~= guid then return end
@@ -954,8 +954,8 @@ function WH:StartWorld()
     self:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED", "OnSoftChanged")
     self:RegisterEvent("PLAYER_REGEN_DISABLED", "OnCombatStart")
     self:RegisterEvent("PLAYER_REGEN_ENABLED", "OnCombatEnd")
-    self:RegisterEvent("QUEST_LOG_UPDATE", "OnLitRefresh")
-    self:RegisterEvent("SKILL_LINES_CHANGED", "OnLitRefresh")
+    self:RegisterEvent("QUEST_LOG_UPDATE", "RefreshLit")
+    self:RegisterEvent("SKILL_LINES_CHANGED", "RefreshLit")
     if self.db.Show.corpse == true then
         self:RegisterEvent("UNIT_LOOT", "OnUnitLoot")
     else
@@ -966,6 +966,7 @@ end
 -- Runs at every PLAYER_ENTERING_WORLD for an enabled module, and from the page.
 function WH:ApplySettings()
     if not (self:IsEnabled() and self.db.Enabled) then return end
+    self.applyDue = false
 
     if self:HoldForRival() then return end
     self.standingBy = nil
@@ -1026,11 +1027,16 @@ function WH:OnInitialize()
     self:SetEnabledState(false)
 end
 
--- Writes nothing: at login Core calls ApplySettings at PLAYER_ENTERING_WORLD, and
--- the page calls it for a late enable. A rival must be checked first.
+-- Writes nothing itself. Core's call at PLAYER_ENTERING_WORLD and the page's call for
+-- a late enable each clear the flag; a profile switch that turns the module on makes
+-- neither, so the apply runs a frame later.
 function WH:OnEnable()
     restoreGen = restoreGen + 1
     restoreWaiting = false
+    self.applyDue = true
+    C_Timer.After(0, function()
+        if WH.applyDue then WH:ApplySettings() end
+    end)
 end
 
 function WH:OnDisable()
