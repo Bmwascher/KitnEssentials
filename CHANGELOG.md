@@ -1,5 +1,18 @@
 # [Changelog](https://github.com/Bmwascher/KitnEssentials/blob/main/CHANGELOG.md)
 
+## v4.16.35
+
+### WoW Forever only
+
+- What's Training gains a Recipes tab in the Professions window, on by
+  default while What's Training is on: it lists each recipe you have not
+  learned, with its required skill, source and cost, each marked by how
+  far it can be trusted. Recipes that may be duplicates, seasonal or not
+  in the game stay hidden until a setting shows them. A profession trainer
+  visit replaces the estimates on what it lists.
+
+---
+
 ## v4.16.34
 
 ### Dungeon Timers
