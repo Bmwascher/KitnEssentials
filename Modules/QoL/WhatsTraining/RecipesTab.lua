@@ -238,7 +238,7 @@ local function OnRowEnter(self)
     if row.listPrice and not item.cost then
         GameTooltip:AddLine(Rules.ListLine(row.listPrice, T.Coins), 0.61, 0.61, 0.61, true)
     end
-    if row.ability then GameTooltip:AddLine(Rules.AbilityText(row.ability, NameOf), 1, 0.82, 0) end
+    if row.ability then GameTooltip:AddLine(Rules.AbilityText(row.ability, NameOf, row.abilityMarked), 1, 0.82, 0) end
     if row.rep then GameTooltip:AddLine(RepText(row.rep, row.repMarked), 1, 0.82, 0) end
     if item.reason then GameTooltip:AddLine(item.reason, 1, 0.82, 0) end
     GameTooltip:AddLine(Rules.SourceText(row, T.side, itemName), 0.61, 0.61, 0.61, true)

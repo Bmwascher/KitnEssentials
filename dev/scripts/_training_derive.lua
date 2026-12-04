@@ -615,13 +615,14 @@ local function RecipeTeachers(tableA)
     return (RecipeStops(list, "Listed teacher"))
 end
 
--- The places of the trainers a row names. Nil means it names none, and empty means
--- none it names has a position.
-local function TrainerPlaces(valid, place)
-    if not (valid and valid.t and place) then return nil end
+-- The places of the trainers a row names, by index or by its own record. Nil means it
+-- names none, and empty means none it names has a position.
+local function TrainerPlaces(valid, npcs)
+    if not (valid and valid.t and npcs) then return nil end
     local places = {}
-    for _, index in ipairs(valid.t) do
-        if place[index] then places[#places + 1] = place[index] end
+    for _, entry in ipairs(valid.t) do
+        local at = type(entry) == "table" and npcs.byNpc[entry[1]] or npcs.place[entry]
+        if at then places[#places + 1] = at end
     end
     return places
 end
@@ -679,11 +680,14 @@ function M.RecipeRow(skillId, spell, a, b, client, held, npcs)
         vendorSide = union.vendor and #vendors == 0 and RecipeVendorSide(b) or nil,
         level = RecipeLevel(inClient, client),
         ability = RecipeAbility(inClient, client),
-        trainers = union.trainer and TrainerPlaces(valid, npcs and npcs.place) or nil,
+        trainers = union.trainer and TrainerPlaces(valid, npcs) or nil,
         teachers = isTeacher and (npcs and npcs.teachers or NONE) or nil,
         vendors = #vendors > 0 and vendors or nil,
         quests = RecipeQuests(valid, b),
     }
+    if #inClient == 0 and valid and type(valid.spec) == "number" then
+        row.ability, row.abilityMarked = { valid.spec }, true
+    end
     row.rep, row.repMarked = RecipeRep(b, inClient, client)
     row.skill, row.exact, row.several, row.oneSkill = RecipeSkill(a, b, inClient, client, union.trainer == true)
     return row
@@ -724,8 +728,8 @@ function M.RecipeRows(skillId, tableA, rowsB, client, holds)
     end
     sort(report.heldMissing)
     sort(ids)
-    local _, place = M.RecipeTrainers(tableA)
-    local npcs = { place = place, teachers = RecipeTeachers(tableA) }
+    local _, place, byNpc = M.RecipeTrainers(tableA)
+    local npcs = { place = place, byNpc = byNpc, teachers = RecipeTeachers(tableA) }
     local rows = {}
     for _, id in ipairs(ids) do
         local row = M.RecipeRow(skillId, id, aById[id], bById[id], client, held[id], npcs)
@@ -738,8 +742,29 @@ function M.RecipeRows(skillId, tableA, rowsB, client, holds)
     return rows, report
 end
 
+-- A row may name a trainer by index or write its record inline; each inline record joins
+-- the list once per npc, after the profession's own trainers.
 function M.RecipeTrainers(tableA)
-    return RecipeStops(tableA and tableA.trainers, "Listed trainer")
+    local list = {}
+    for _, entry in ipairs(tableA and tableA.trainers or NONE) do list[#list + 1] = entry end
+    local listed = {}
+    for _, entry in ipairs(list) do
+        if type(entry[1]) == "number" then listed[entry[1]] = true end
+    end
+    for _, row in ipairs(tableA and tableA.recipes or NONE) do
+        for _, entry in ipairs(row.t or NONE) do
+            if type(entry) == "table" and type(entry[1]) == "number" and not listed[entry[1]] then
+                listed[entry[1]] = true
+                list[#list + 1] = entry
+            end
+        end
+    end
+    local stops, place = RecipeStops(list, "Listed trainer")
+    local byNpc = {}
+    for index, entry in ipairs(list) do
+        if place[index] and type(entry[1]) == "number" and not byNpc[entry[1]] then byNpc[entry[1]] = place[index] end
+    end
+    return stops, place, byNpc
 end
 
 local function StopText(stop)
@@ -772,6 +797,7 @@ local function RecipeLine(row)
     if row.vendorSide then parts[#parts + 1] = "vendorSide = " .. Quoted(row.vendorSide) end
     Field("level", row.level)
     if row.ability then parts[#parts + 1] = "ability = { " .. concat(row.ability, ", ") .. " }" end
+    Field("abilityMarked", row.abilityMarked)
     if row.rep then parts[#parts + 1] = "rep = { " .. concat(row.rep, ", ") .. " }" end
     if row.repMarked then parts[#parts + 1] = "repMarked = { " .. concat(row.repMarked, ", ") .. " }" end
     if row.trainers then parts[#parts + 1] = "trainers = { " .. concat(row.trainers, ", ") .. " }" end

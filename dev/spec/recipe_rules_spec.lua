@@ -81,6 +81,8 @@ describe("Recipe rules", function()
             { name = "a required spell not known", skill = 100, ability = { 17040 }, want = "missing",
                 reason = "Requires Spell 17040, not learned" },
             { name = "a required spell known", skill = 100, ability = { 17040 }, known = true, want = "now" },
+            { name = "a marked required spell not known", skill = 100, ability = { 17040 }, abilityMarked = true,
+                want = "missing", reason = "Requires ~Spell 17040, not learned" },
             { name = "level short ahead of a required spell", skill = 100, level = 31, ability = { 17040 }, want = "missing",
                 reason = "Requires level 31" },
             { name = "a required spell ahead of reputation", skill = 100, ability = { 17040 }, rep = { 1, 5 }, met = false,
@@ -94,7 +96,7 @@ describe("Recipe rules", function()
             { name = "ignored with no number", ignored = true, want = "ignored" },
         }) do
             local band, reason = Rules.Band(
-                { spell = 7, level = row.level, rep = row.rep, ability = row.ability }, row.skill,
+                { spell = 7, level = row.level, rep = row.rep, ability = row.ability, abilityMarked = row.abilityMarked }, row.skill,
                 contextFor({
                     maxRank = row.maxRank or 150,
                     ignored = row.ignored and { [7] = true } or {},
@@ -115,6 +117,7 @@ describe("Recipe rules", function()
         local names = { [1] = "Armorsmith" }
         local function nameOf(id) return names[id] end
         assert.equals("Requires Armorsmith or Spell 2", Rules.AbilityText({ 1, 2 }, nameOf))
+        assert.equals("Requires ~Armorsmith or ~Spell 2", Rules.AbilityText({ 1, 2 }, nameOf, true))
     end)
 
     it("meets a reputation at any listed faction's standing, and reads no standing as short", function()
@@ -338,7 +341,7 @@ describe("Recipe rules", function()
         local whole = { spell = 1, tier = "agree" }
         local optional = {
             spell = 1, skill = 2, exact = true, several = true, oneSkill = true, creates = 3, item = 4,
-            kinds = { "vendor" }, also = { "drop" }, cost = 5, favor = 45, listPrice = 90, vendorSide = "H", level = 6, ability = { 9 }, rep = { 7, 5 }, repMarked = { 7 },
+            kinds = { "vendor" }, also = { "drop" }, cost = 5, favor = 45, listPrice = 90, vendorSide = "H", level = 6, ability = { 9 }, abilityMarked = true, rep = { 7, 5 }, repMarked = { 7 },
             trainers = {}, teachers = { STOP_A }, vendors = { STOP_A }, quests = { { 8, "A" } }, tier = "item",
         }
         for _, row in ipairs({
@@ -373,6 +376,7 @@ describe("Recipe rules", function()
             { key = "repMarked", value = { 7 } }, { key = "trainers", value = { 1 } }, { key = "trainers", value = { "x" } },
             { key = "vendors", value = { { 1 } } }, { key = "teachers", value = { { 1 } } },
             { key = "ability", value = 9 }, { key = "ability", value = { "x" } }, { key = "ability", value = {} },
+            { key = "abilityMarked", value = true }, { key = "abilityMarked", value = 1 },
             { key = "favor", value = "x" }, { key = "favor", value = 0 },
             { key = "listPrice", value = "x" }, { key = "listPrice", value = 0 },
             { key = "vendorSide", value = 1 }, { key = "vendorSide", value = "AH" },
@@ -720,9 +724,19 @@ describe("Recipe data rules", function()
                 teach = { { 5, 50 }, { 5, 51 } } },
             { name = "that item first", sparse = { { id = 50 }, { id = 51, ability = 9 } }, teach = { { 5, 50 }, { 5, 51 } } },
             { name = "no item in the client", teach = { { 5, 50 } } },
+            { name = "no item, the first table's specialization", a = { source = "trainer", spec = 20 }, want = { 20 },
+                marked = true },
+            { name = "the client's requirement over the first table's", a = { source = "trainer", spec = 20 },
+                sparse = { { id = 50, ability = 9 } }, teach = { { 5, 50 } }, want = { 9 } },
+            { name = "an item with none over the first table's", a = { source = "trainer", spec = 20 },
+                sparse = { { id = 50 } }, teach = { { 5, 50 } } },
+            { name = "a void row's specialization", a = { source = "trainer", spec = 20, recipe = 99 } },
         }) do
+            if row.a then row.a.spell = 5 end
             local abilityClient = recipeClient({ teach = row.teach, sparse = row.sparse })
-            assert.same(row.want, Derive.RecipeRow(171, 5, nil, nil, abilityClient).ability, row.name)
+            local abilityOut = Derive.RecipeRow(171, 5, row.a, nil, abilityClient)
+            assert.same(row.want, abilityOut.ability, row.name)
+            assert.equals(row.marked, abilityOut.abilityMarked, row.name)
         end
 
         for _, row in ipairs({
@@ -843,6 +857,33 @@ describe("Recipe data rules", function()
             recipes = { { spell = 5, source = "trainer", t = { 3 } } },
         }, nil, recipeClient({}), { duplicate = {}, seasonal = {} })
         assert.same({ 2 }, tableRows[1].trainers)
+
+        local ED = { 7, "Ed", "H", 1454, 79.4, 23.4 }
+        local inline = {
+            trainers = { { 1, "Ann", "AH", 1416, 17.2, 61 } },
+            recipes = {
+                { spell = 5, source = "trainer", t = { { 1, "Ann", "AH", 1416, 17.2, 61 }, ED, { 8, "Fy", "A", nil, 1, 2 } } },
+                { spell = 6, source = "trainer", t = { ED } },
+                { spell = 9, source = "trainer", t = { 1, ED } },
+            },
+        }
+        local inlineStops = Derive.RecipeTrainers(inline)
+        assert.same({
+            { 1416, 17.2, 61, "Ann", "Listed trainer", false, "AH" },
+            { 1454, 79.4, 23.4, "Ed", "Listed trainer", false, "H" },
+        }, inlineStops)
+        local inlineRows = Derive.RecipeRows(171, inline, nil, recipeClient({}), { duplicate = {}, seasonal = {} })
+        for index, want in ipairs({ { 1, 2 }, { 2 }, { 1, 2 } }) do
+            assert.same(want, inlineRows[index].trainers, inlineRows[index].spell)
+        end
+        local inlineData = assert(loadstring(table.concat(Derive.RecipeSource(inlineStops, inlineRows, "1.2.3"), "\n")))()
+        assert.is_true(Rules.DataValid(inlineData))
+
+        local specRow = Derive.RecipeRow(171, 5, { spell = 5, source = "trainer", spec = 20 }, nil, recipeClient({}))
+        local specData = assert(loadstring(table.concat(Derive.RecipeSource({}, { specRow }, "1.2.3"), "\n")))()
+        assert.same({ 20 }, specData.rows[1].ability)
+        assert.is_true(specData.rows[1].abilityMarked)
+        assert.is_true(Rules.DataValid(specData))
 
         local taught = Derive.RecipeRows(171, {
             trainers = { { 1, "Ann", "AH", 1416, 17.2, 61 } },

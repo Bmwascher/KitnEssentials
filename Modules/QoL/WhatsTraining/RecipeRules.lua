@@ -53,7 +53,7 @@ local NOT_LEARNED = ", not learned"
 local NUMBER_FIELDS = { "skill", "creates", "item", "cost", "favor", "listPrice", "level" }
 local POSITIVE_FIELDS = { "favor", "listPrice" }
 local ONE_SIDE = { A = true, H = true }
-local FLAG_FIELDS = { "exact", "several", "oneSkill" }
+local FLAG_FIELDS = { "exact", "several", "oneSkill", "abilityMarked" }
 
 ---------------------------------------------------------------------------------
 -- Data check
@@ -78,8 +78,10 @@ local function RepValid(row)
     return OptionalList(row.repMarked, "number")
 end
 
-local function AbilityValid(ability)
-    return ability == nil or (Shape.ListOf(ability, "number") and #ability > 0)
+local function AbilityValid(row)
+    local ability = row.ability
+    if ability == nil then return row.abilityMarked == nil end
+    return Shape.ListOf(ability, "number") and #ability > 0
 end
 
 -- The generator may write a listed price last on any stop: a vendor's, a teacher's
@@ -102,7 +104,7 @@ local function RowValid(row)
     end
     if row.vendorSide ~= nil and not ONE_SIDE[row.vendorSide] then return false end
     return OptionalList(row.kinds, "string") and OptionalList(row.also, "string") and RepValid(row)
-        and AbilityValid(row.ability) and OptionalList(row.trainers, "number") and OptionalRows(row.teachers, StopValid)
+        and AbilityValid(row) and OptionalList(row.trainers, "number") and OptionalRows(row.teachers, StopValid)
         and OptionalRows(row.vendors, StopValid) and OptionalRows(row.quests, QuestValid)
 end
 
@@ -208,9 +210,10 @@ function Rules.AbilityMet(ability, isKnown)
     return false
 end
 
-function Rules.AbilityText(ability, nameOf)
+-- marked means only the first source states the requirement.
+function Rules.AbilityText(ability, nameOf, marked)
     local parts = {}
-    for index, id in ipairs(ability) do parts[index] = nameOf(id) or ("Spell " .. id) end
+    for index, id in ipairs(ability) do parts[index] = (marked and "~" or "") .. (nameOf(id) or ("Spell " .. id)) end
     return "Requires " .. concat(parts, " or ")
 end
 
@@ -222,7 +225,7 @@ function Rules.Band(row, skill, context)
             return "missing", "Requires level " .. row.level
         end
         if row.ability and not Rules.AbilityMet(row.ability, context.isKnown) then
-            return "missing", Rules.AbilityText(row.ability, context.nameOf) .. NOT_LEARNED
+            return "missing", Rules.AbilityText(row.ability, context.nameOf, row.abilityMarked) .. NOT_LEARNED
         end
         if row.rep and not context.repMet(row.rep) then return "missing", context.repText(row.rep, row.repMarked) end
         return "now"
