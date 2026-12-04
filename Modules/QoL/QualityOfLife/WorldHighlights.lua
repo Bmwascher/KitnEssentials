@@ -1022,7 +1022,7 @@ function WH:RefreshLit()
 end
 
 function WH:InteractNote()
-    if Rules.Same(C_CVar.GetCVar(Rules.INTERACT_CVAR), "0") then
+    if Rules.InteractOff(C_CVar.GetCVar(Rules.INTERACT_CVAR)) then
         return KE:Gold("Enable Interact Key") .. " is off in the game's settings, so nothing lights."
     end
     local key = GetBindingKey("INTERACTTARGET")

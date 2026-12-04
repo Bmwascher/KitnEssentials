@@ -148,6 +148,17 @@ describe("World Highlights rules", function()
         end)
     end)
 
+    describe("InteractOff", function()
+        it("reads the keyboard's interact as off at None or Gamepad, and on at keyboard or Any", function()
+            for _, case in ipairs({
+                { value = "0", off = true }, { value = "1", off = true }, { value = "2", off = false },
+                { value = "3", off = false }, { value = "3.000000", off = false }, { value = nil, off = false },
+            }) do
+                assert.equals(case.off, Rules.InteractOff(case.value), tostring(case.value))
+            end
+        end)
+    end)
+
     describe("a player's change to a kept setting", function()
         local KEPT = { "SoftTargetInteractOnlyInRange", "SoftTargetIconInteract", "SoftTargetIconGameObject",
             "SoftTargetLowPriorityIcons" }

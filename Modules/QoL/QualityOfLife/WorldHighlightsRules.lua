@@ -116,6 +116,13 @@ function Rules.ApplyList(lookFor, keepSparkle, interactSet)
     return list
 end
 
+-- The game's Enable Interact Key box writes Any (3) when ticked and Gamepad (1) when
+-- not, so the keyboard's interact is off at 0 or 1.
+function Rules.InteractOff(value)
+    local n = tonumber(value)
+    return n == 0 or n == 1
+end
+
 -- A CVAR_UPDATE name, in whatever case it comes, as the kept CVar it names, or nil.
 function Rules.KeptCVar(name)
     if type(name) ~= "string" then return nil end
