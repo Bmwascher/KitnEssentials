@@ -389,6 +389,7 @@ describe("Recipe rules", function()
             local row = { spell = 1, tier = "agree", [bad.key] = bad.value }
             assert.is_false(Rules.DataValid({ trainers = {}, rows = { row } }), bad.key)
         end
+        assert.is_false(Rules.DataValid({ trainers = {}, rows = { { spell = 1, tier = "agree", ability = { 9 }, abilityMarked = 1 } } }))
         for _, row in ipairs({
             { name = "a hole between reputation pairs", fields = { rep = { 7, nil, 8, 5 } } },
             { name = "a hole first in reputation", fields = { rep = { nil, 5, 7, 5 } } },
