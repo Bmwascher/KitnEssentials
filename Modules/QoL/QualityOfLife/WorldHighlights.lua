@@ -53,6 +53,7 @@ local wipe = wipe
 -- Constants
 ---------------------------------------------------------------------------------
 local UNIT = "softinteract"
+local PLATE_NAME = Rules.PLATE_CVAR:lower()
 local BOBBER = 35591
 local PROFESSION_OF = { ore = 186, herb = 182 }
 local QUEST_LINE = Enum.TooltipDataLineType and Enum.TooltipDataLineType.QuestObjective
@@ -114,6 +115,9 @@ local fighting = false
 -- CVAR_UPDATE runs inside SetCVar. The setting and value being written mark its
 -- echo; any other change in that time is an outside one.
 local writingName, writingValue
+-- Whether CVAR_UPDATE is registered. A registration made inside another event's
+-- dispatch waits until that dispatch returns.
+local listening = false
 -- Set-backs of each kept CVar since the module turned on; turning it off or a
 -- reload clears them, an apply does not.
 local keepPending, keepCount = {}, {}
@@ -144,7 +148,8 @@ local function TrySet(name, value)
     return ok and set == true
 end
 
--- Returns true when the run must wait for combat to end. The record set here
+-- Returns whether the run must wait for combat to end, and whether the CVar now holds
+-- the value asked for, so a caller retries a refused write. The record set here
 -- replaces any note the CVAR_UPDATE handler made during SetCVar, so a kept CVar is
 -- read back afterward and another writer's answer is noted and queued again.
 local function RunOne(store, cvar, wanted)
@@ -158,7 +163,7 @@ local function RunOne(store, cvar, wanted)
         end
     end
     store.records[cvar] = record
-    return pending
+    return pending, not pending and Rules.Same(C_CVar.GetCVar(cvar), wanted)
 end
 
 -- The page reads its notes as it builds, so a note set later rebuilds it. A frame
@@ -184,9 +189,10 @@ function WH:RunList(list)
     local flagBefore = C_CVar.GetCVar(Rules.SPARKLE_FLAG)
     for i = 1, #list do
         local entry = list[i]
-        if RunOne(store, entry[1], entry[2]) then
+        local pending, done = RunOne(store, entry[1], entry[2])
+        if pending then
             self.writesPending = true
-        elseif entry[1] == Rules.INTERACT_CVAR then
+        elseif done and entry[1] == Rules.INTERACT_CVAR then
             store.interactSet = true
         end
     end
@@ -262,6 +268,7 @@ end
 function WH:RestoreSoon()
     restoreGen = restoreGen + 1
     local gen = restoreGen
+    if not self:HasRecords() then return end
     if KE:GetRunningRival("WorldHighlights") then return end
     KE:RunAfterCombat(function()
         C_Timer.After(0, function()
@@ -326,8 +333,10 @@ function WH:SetPlate(open)
     if self:HoldForRival() then return end
     local store = Store()
     if not store then return end
-    -- A pending write is retried by the Evaluate at combat end.
-    if RunOne(store, Rules.PLATE_CVAR, open and "1" or "0") then return end
+    -- A pending write is retried by the Evaluate at combat end, and a refused one by
+    -- the next plate write.
+    local pending, done = RunOne(store, Rules.PLATE_CVAR, open and "1" or "0")
+    if pending or not done then return end
     plateOpen = open
     if not open then self:StopWaiting() end
 end
@@ -754,6 +763,7 @@ function WH:HoldForRival()
     self:FreeIcon()
     self:StopWaiting()
     self:UnregisterAllEvents()
+    listening = false
     plateOpen = nil
     self.fishingDeferred = false
     return true
@@ -891,6 +901,13 @@ local function KeepFlush()
         wipe(keepPending)
         return
     end
+    -- In lockdown the set-back waits for the write at combat's end, which spends no
+    -- count, so a fight cannot use the limit up with no write.
+    if InCombatLockdown() then
+        wipe(keepPending)
+        WH.writesPending = true
+        return
+    end
     local store = Store()
     for cvar in pairs(keepPending) do
         if not Rules.SetBackDue(store and store.records[cvar]) then
@@ -924,6 +941,12 @@ end
 -- and takes a moment to finish.
 function WH:OnCVarUpdate(_, name)
     if issecretvalue(name) or type(name) ~= "string" then return end
+    -- Another writer's change to the plate setting leaves the cached state wrong, so
+    -- the next plate write reads the setting again.
+    if name:lower() == PLATE_NAME then
+        plateOpen = nil
+        return
+    end
     local kept = Rules.KeptCVar(name)
     if kept and writingName and Rules.IsEcho(kept, C_CVar.GetCVar(kept), writingName, writingValue) then return end
     if kept then
@@ -970,8 +993,14 @@ function WH:ApplySettings()
 
     if self:HoldForRival() then return end
     self.standingBy = nil
-    -- Before the first write, so another addon's answer to it is noted.
-    self:RegisterEvent("CVAR_UPDATE", "OnCVarUpdate")
+    -- Before the first write, so another addon's answer to it is noted. Core calls this
+    -- inside its own event, where the registration waits, so the writes wait a frame.
+    if not listening then
+        listening = true
+        self:RegisterEvent("CVAR_UPDATE", "OnCVarUpdate")
+        C_Timer.After(0, function() WH:ApplySettings() end)
+        return
+    end
 
     -- A session holds neither the plate nor the sparkle flag, so only the rest waits.
     if FishingHolds() then
@@ -1043,6 +1072,7 @@ function WH:OnDisable()
     self:Release()
     self:FreeIcon()
     self:UnregisterAllEvents()
+    listening = false
     wipe(keepPending)
     wipe(keepCount)
     waitingForPlate = false
