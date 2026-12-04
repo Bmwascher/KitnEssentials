@@ -99,6 +99,8 @@ WH.burstCount = 0
 local fx, line
 local probe
 local litPlate, barOwner
+-- The bar parts' alpha before the hide, by their place in BAR_PARTS.
+local barAlpha = {}
 local objectAnchored, anchorY
 -- What the effect shows, as Rules.HoldStep moves it.
 local shown = {}
@@ -504,7 +506,7 @@ local function ShowBar()
     if not barOwner then return end
     for i = 1, #BAR_PARTS do
         local part = barOwner[BAR_PARTS[i]]
-        if part then part:SetAlpha(1) end
+        if part then part:SetAlpha(barAlpha[i] or 1) end
     end
     barOwner = nil
 end
@@ -515,7 +517,11 @@ local function HideBar(plate)
     barOwner = unitFrame
     for i = 1, #BAR_PARTS do
         local part = unitFrame[BAR_PARTS[i]]
-        if part then part:SetAlpha(0) end
+        if part then
+            local alpha = part:GetAlpha()
+            barAlpha[i] = not issecretvalue(alpha) and alpha or 1
+            part:SetAlpha(0)
+        end
     end
 end
 
