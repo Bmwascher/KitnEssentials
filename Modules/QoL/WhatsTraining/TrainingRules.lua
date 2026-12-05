@@ -48,22 +48,34 @@ function Rules.BuildStep(built, inCombat)
     return "build"
 end
 
+-- Whether ipairs reached every key. It stops at a hole, while # and a counted loop
+-- read past one.
+local function Whole(list, reached)
+    local count = 0
+    for _ in pairs(list) do count = count + 1 end
+    return count == reached
+end
+
 -- A source that builds can still hold a field no later rule can read, an optional
 -- one included, so these accept exactly what the generator writes.
 local function ListOf(list, kind)
     if type(list) ~= "table" then return false end
+    local reached = 0
     for _, value in ipairs(list) do
         if type(value) ~= kind then return false end
+        reached = reached + 1
     end
-    return true
+    return Whole(list, reached)
 end
 
 local function AllRows(rows, isValid)
     if type(rows) ~= "table" then return false end
+    local reached = 0
     for _, row in ipairs(rows) do
         if not isValid(row) then return false end
+        reached = reached + 1
     end
-    return true
+    return Whole(rows, reached)
 end
 
 local function SpellRowValid(row)
@@ -107,6 +119,8 @@ end
 function Rules.RouteDataValid(data)
     return type(data) == "table" and type(data.capitals) == "table" and AllRows(data.npcs, NpcValid)
 end
+
+Rules.ListOf, Rules.AllRows, Rules.NpcValid = ListOf, AllRows, NpcValid
 
 ---------------------------------------------------------------------------------
 -- Trainer services

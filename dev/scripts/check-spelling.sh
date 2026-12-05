@@ -56,7 +56,7 @@ fi
 # Allowed, scrubbed from the scanned lines (each is file:line:text):
 # Blizzard globals, game item names, the one American word that carries a
 # British substring, the search alias on the Dark Theme page that lets a
-# player type the British word, scoped to that file alone, and the game's
+# player type the British word, scoped to that file alone, the game's
 # own spell names in the derived Forever combat data file, scoped to it,
 # and the game's own texture path the step icons map, scoped to that file.
 scrub() {

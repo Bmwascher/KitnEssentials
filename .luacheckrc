@@ -15,6 +15,7 @@ exclude_files = {
     "dev/docs/**",          -- gitignored local notes. Review artifacts land here
                             -- holding copies of upstream library files, which
                             -- blocked a main push the same way (2026-09-08).
+    ".luarocks/**",         -- CI installs luacheck's own rock tree in the checkout
 }
 
 -- Headless test harness (busted, not in-game). These files run under a desktop
@@ -141,7 +142,7 @@ read_globals = {
     -- Trainer
     "ClassTrainerFrame", "ClassTrainerTrainButton",
     "GetTrainerServiceInfo", "GetTrainerServiceCost", "GetNumTrainerServices",
-    "BuyTrainerService", "IsTradeskillTrainer",
+    "BuyTrainerService", "IsTradeskillTrainer", "GetTrainerServiceSkillReq", "C_Reputation",
     "C_Trainer", "C_PetInfo", "PlaceAction", "GetActionInfo", "InputUtil", "CreateVector2D",
 
     -- Enums and constants
@@ -162,6 +163,7 @@ read_globals = {
     "UnitPVPName", "UnitRealmRelationship", "UnitIsAFK", "UnitIsDND",
     "GetCreatureDifficultyColor",
     "UnitGUID", "UnitExists", "UnitIsDead", "UnitIsUnit", "UnitTokenFromGUID",
+    "UnitIsGameObject", "UnitIsInInteractRange", "SetUnitCursorTexture", "CanLootUnit",
     "UnitAttackSpeed", "IsPlayerMoving", "GetNetStats",
     "UnitGroupRolesAssigned",
     "UnitGetTotalAbsorbs",

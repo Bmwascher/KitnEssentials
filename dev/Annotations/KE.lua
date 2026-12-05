@@ -216,6 +216,7 @@ function KE_Context:UnsubscribeSpec(key) end
 ---@field ScoutRules table
 ---@field ScoutData table
 ---@field TrainingRules table
+---@field RecipeRules table
 ---@field Training table
 ---@field TrainingOwnsTrainer fun(): boolean
 ---@field DataSources table<string, string>
@@ -1368,6 +1369,18 @@ function KE:BuildConflictQueue(env) end
 ---@param env table?
 ---@return string|nil rival the rival addon's folder name
 function KE:GetModuleConflict(moduleName, env) end
+
+---@param moduleName string
+---@param env table?
+---@return string|nil rival the rival addon's folder name
+function KE:GetRunningRival(moduleName, env) end
+
+---@param addonName string
+---@return string label what the player calls this addon
+function KE:GetConflictAddonLabel(addonName) end
+
+---@return table nodes object ID to { category, skill needed }
+function KE.GetWorldHighlightsNodes() end
 
 --- Rescans and raises any outstanding conflict prompts.
 function KE:ScanAddonConflicts() end

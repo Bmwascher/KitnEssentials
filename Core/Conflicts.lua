@@ -42,6 +42,14 @@ local function RareScannerGeneral()
     return general
 end
 
+-- Read on each call, and called with pcall: the table belongs to another addon.
+local function GlimmerSettings()
+    local ns = _G.NaowhForever
+    local settings = type(ns) == "table" and ns.GlimmerSettings
+    if type(settings) ~= "table" then return nil end
+    return settings
+end
+
 local CONFLICTS = {
     {
         module = "SkinTooltips",
@@ -372,6 +380,35 @@ local CONFLICTS = {
             },
         },
     },
+    {
+        module = "WorldHighlights",
+        label  = "World Highlights",
+        dbPath = { "WorldHighlights" },
+        addons = { "ForeverLootSparkles", "Lueur", "Sparkles", "NaowhForever_QoL" },
+        resolvers = {
+            -- The bundle carries unrelated features and ships this one off, so
+            -- only its own switch says whether it conflicts.
+            NaowhForever_QoL = {
+                label  = "Naowh Forever's Glimmer",
+                button = "Naowh Forever's Glimmer",
+                manual = "turn Glimmer off in Naowh Forever's settings",
+                apply = function()
+                    local settings = GlimmerSettings()
+                    if not settings then return false end
+                    local ok = pcall(settings.Set, "enabled", false)
+                    return ok
+                end,
+                -- Unreadable reads as off, so the prompt never offers a choice
+                -- it cannot carry out.
+                isActive = function()
+                    local settings = GlimmerSettings()
+                    if not settings then return false end
+                    local ok, on = pcall(settings.Get, "enabled")
+                    return ok and on == true
+                end,
+            },
+        },
+    },
 }
 
 ---------------------------------------------------------------------------------
@@ -423,6 +460,14 @@ local function LiveEnv()
                 and (C_AddOns.GetAddOnEnableState(name) or 0) <= 0 then
                 return false
             end
+            if resolver and resolver.isActive then return resolver.isActive() end
+            return true
+        end,
+        -- The other half of isLoaded: DisableAddOn does not unload an addon, so
+        -- a rival the player just turned off still runs until the reload.
+        isRunning = function(name, resolver)
+            if not (C_AddOns and C_AddOns.IsAddOnLoaded) then return false end
+            if not C_AddOns.IsAddOnLoaded(name) then return false end
             if resolver and resolver.isActive then return resolver.isActive() end
             return true
         end,
@@ -500,6 +545,27 @@ function KE:GetModuleConflict(moduleName, env)
     return nil
 end
 
+--- Live lookup: "does a rival's code still run this session". The opposite
+--- polarity of GetModuleConflict, for a module that must not write while a
+--- rival does. Pass env to drive it headlessly; omit it in game.
+---@return string|nil rival the rival addon's folder name
+function KE:GetRunningRival(moduleName, env)
+    env = env or LiveEnv()
+    if not (env and env.isRunning) then return nil end
+
+    for _, conflict in ipairs(CONFLICTS) do
+        if conflict.module == moduleName then
+            for _, addonName in ipairs(conflict.addons) do
+                local resolver = conflict.resolvers and conflict.resolvers[addonName]
+                if env.isRunning(addonName, resolver) then return addonName end
+            end
+            return nil
+        end
+    end
+
+    return nil
+end
+
 ---------------------------------------------------------------------------------
 -- Prompt queue
 ---------------------------------------------------------------------------------
@@ -524,7 +590,14 @@ local ADDON_LABELS = {
     ["NorthernSkyRaidTools"] = "Northern Sky Raid Tools",
     ["MythicPlusTweaks"] = "Mythic+ Tweaks",
     ["NaowhForever"] = "Naowh Forever",
+    ["ForeverLootSparkles"] = "Forever Loot Sparkles",
+    ["NaowhForever_QoL"] = "Naowh Forever",
 }
+
+---@return string label what the player calls this addon
+function KE:GetConflictAddonLabel(addonName)
+    return ADDON_LABELS[addonName] or addonName
+end
 
 local promptQueue = {}
 local promptActive = false

@@ -74,6 +74,10 @@
     <Script file="QoL\Automation\MerchantPages.lua" />
     <Script file="Skinning\DarkTheme\ColorPicker.lua" />
     <Script file="QoL\QualityOfLife\MoveFrames.lua" />
+    <Script file="QoL\QualityOfLife\WorldHighlightsRules.lua" />
+    <Script file="QoL\QualityOfLife\WorldHighlightsEffects.lua" />
+    <Script file="QoL\QualityOfLife\WorldHighlightsNodes.lua" />
+    <Script file="QoL\QualityOfLife\WorldHighlights.lua" />
     <Script file="Skinning\DarkTheme\RaidControl.lua" />
     <Script file="QoL\QualityOfLife\RareAlert.lua" />
     <Script file="QoL\QualityOfLife\RareAlertRules.lua" />
@@ -89,12 +93,14 @@
     <Script file="QoL\Scout\ScoutRules.lua" />
     <Script file="QoL\Scout\Scout.lua" />
     <Script file="QoL\WhatsTraining\TrainingRules.lua" />
+    <Script file="QoL\WhatsTraining\RecipeRules.lua" />
     <Script file="QoL\WhatsTraining\TrainingRead.lua" />
     <Script file="QoL\WhatsTraining\TrainingWaypoints.lua" />
     <Script file="QoL\WhatsTraining\TrainingRankSwap.lua" />
     <Script file="QoL\WhatsTraining\TrainingLearn.lua" />
     <Script file="QoL\WhatsTraining\TrainingPanel.lua" />
     <Script file="QoL\WhatsTraining\TrainingToast.lua" />
+    <Script file="QoL\WhatsTraining\RecipesTab.lua" />
     <Script file="QoL\WhatsTraining\WhatsTraining.lua" />
     <Script file="Skinning\SkinAPI.lua" />
     <Script file="Skinning\DarkTheme\EUIWindows.lua" />
