@@ -206,7 +206,8 @@ end
 function WH:WriteCVars()
     local store = Store()
     if not store then return end
-    self:RunList(Rules.ApplyList(self.db.LookFor, self.db.KeepQuestSparkle == true, store.interactSet == true))
+    local list = Rules.ApplyList(self.db.LookFor, self.db.KeepQuestSparkle == true, store.interactSet == true)
+    self:RunList(Rules.WithoutCapped(list, keepCount))
 end
 
 function WH:RestoreAll()

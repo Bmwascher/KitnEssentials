@@ -178,6 +178,18 @@ function Rules.SetBackDue(record)
     return type(record) == "table" and record.moved == true
 end
 
+-- A kept CVar past its limit is left as changed until a reload, so an apply leaves it
+-- out too. counts holds each one's spent set-backs, the refused one included.
+function Rules.WithoutCapped(list, counts)
+    local out = {}
+    for i = 1, #list do
+        local cvar = list[i][1]
+        local capped = Rules.KeptCVar(cvar) and (counts[cvar] or 0) > Rules.KEEP_LIMIT
+        if not capped then out[#out + 1] = list[i] end
+    end
+    return out
+end
+
 -- The echo of the module's own write: the setting being written, now at the value
 -- written. Any other change during that write, to another setting or to another
 -- value, is an outside change.

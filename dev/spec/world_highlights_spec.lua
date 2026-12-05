@@ -351,6 +351,19 @@ describe("World Highlights rules", function()
             assert.equals(Rules.KEEP_LIMIT, writes)
             assert.equals(Rules.KEEP_LIMIT, count)
         end)
+
+        it("leaves a kept setting out of later applies once a set-back past the limit was refused", function()
+            local list = Rules.ApplyList("2", true, true)
+            local out = Rules.WithoutCapped(list, {
+                SoftTargetIconInteract = Rules.KEEP_LIMIT + 1,
+                SoftTargetIconGameObject = Rules.KEEP_LIMIT,
+                SoftTargetInteractRange = Rules.KEEP_LIMIT + 1,
+            })
+            assert.is_false((wanted(out, "SoftTargetIconInteract")))
+            assert.is_true((wanted(out, "SoftTargetIconGameObject")))
+            assert.is_true((wanted(out, "SoftTargetInteractRange")))
+            assert.equals(#list - 1, #out)
+        end)
     end)
 
     describe("CategoryOpen", function()
