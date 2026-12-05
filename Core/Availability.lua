@@ -198,6 +198,8 @@ local FOREVER_ALLOWED = {
     SkinRestedXPWindow = true,
     -- QoL: What's Training, Forever only.
     WhatsTraining = true,
+    -- QoL: Waypoint Pin, Forever only.
+    WaypointPin = true,
     -- The Forever-only check id; see FOREVER_ONLY.
     ForeverOnlyProbe = true,
     SwingTimer = true,
@@ -212,6 +214,7 @@ local FOREVER_ONLY = {
     SkinRestedXPArrow = true,
     SkinRestedXPWindow = true,
     WhatsTraining = true,
+    WaypointPin = true,
     ForeverOnlyProbe = true,
     WorldHighlights = true,
     Campfire = true,

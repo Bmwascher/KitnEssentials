@@ -98,6 +98,7 @@ GUIFrame.sidebarConfig = {
             { id = "Scout",             text = "Mob Scout", keywords = { "scout", "mob scout", "mob", "npc", "tooltip", "abilities", "ability", "armor", "immune", "immunity", "immunities", "resist", "resists", "tame", "tameable", "pet family", "control", "stun", "pull" } },
             { id = "SecondaryStats",    text = "Secondary Stats Display", keywords = { "secondary stats", "stats", "stat", "crit", "critical strike", "haste", "mastery", "versatility", "vers", "leech", "lifesteal", "avoidance", "speed", "rating", "percent", "readout", "display" } },
             { id = "WhatsTraining",     text = "What's Training", keywords = { "training", "trainer", "spells", "ranks", "learn", "train all", "cost", "gold", "weapon master", "recipes", "professions" } },
+            { id = "WaypointPin",       text = "Waypoint Pin", keywords = { "waypoint", "pin", "marker", "navigation", "navigator", "distance", "travel", "arrow", "tomtom", "restedxp" } },
         },
     },
     {

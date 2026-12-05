@@ -293,6 +293,8 @@ local CONFLICTS = {
         dbPath = { "WhatsTraining" },
         addons = { "WhatsTraining", "NaowhForever_Training" },
     },
+    -- No resolver: a single-purpose rival gets the whole-addon disable.
+    { module = "WaypointPin", label = "Waypoint Pin", dbPath = { "WaypointPin" }, addons = { "WaypointUI" } },
     -- The next two rows carry no resolver, and that is deliberate.
     -- EllesmereUI ships each of these as its own single-purpose addon --
     -- own .toc, own SavedVariables, one feature -- so the whole-addon

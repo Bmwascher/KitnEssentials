@@ -109,6 +109,11 @@
     <Script file="QoL\WhatsTraining\TrainingToast.lua" />
     <Script file="QoL\WhatsTraining\RecipesTab.lua" />
     <Script file="QoL\WhatsTraining\WhatsTraining.lua" />
+    <Script file="QoL\WaypointPin\WaypointRules.lua" />
+    <Script file="QoL\WaypointPin\Waypoint.lua" />
+    <Script file="QoL\WaypointPin\WaypointPinViews.lua" />
+    <Script file="QoL\WaypointPin\WaypointPinLinks.lua" />
+    <Script file="QoL\WaypointPin\WaypointPin.lua" />
     <Script file="Skinning\SkinAPI.lua" />
     <Script file="Skinning\DarkTheme\EUIWindows.lua" />
     <Script file="Skinning\DarkTheme\Dialogs.lua" />

@@ -258,6 +258,7 @@ read_globals = {
     "GetPlayerFacing",
     "QuestDifficultyColors",
     "GetDifficultyColor",
+    "C_Navigation",
     "C_Texture",
     "UiMapPoint",
     "EventRegistry",

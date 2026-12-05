@@ -231,6 +231,9 @@ function KE_Context:UnsubscribeSpec(key) end
 ---@field CampfireRules table
 ---@field CampfireViews table
 ---@field CampfireButtons table
+---@field WaypointRules table
+---@field WaypointPinViews table
+---@field WaypointPinLinks table
 ---@field ShamanProcRules table
 ---@field ExecutionerRules table
 ---@field ImminentDemiseRules table
