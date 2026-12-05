@@ -1,5 +1,21 @@
 # [Changelog](https://github.com/Bmwascher/KitnEssentials/blob/main/CHANGELOG.md)
 
+## v4.16.39
+
+### WoW Forever only
+
+- New Run Summary module under Dungeon Tools, off until you turn it on.
+  Each dungeon visit is recorded: entering prints what you are racing, a
+  first kill or new boss record prints a line, and leaving prints the run's
+  time, deaths, XP, coins and best item with [Party], [Guild] and [Details]
+  links. An optional run timer shows the clock, pace and bosses, and
+  `/kes runs` opens a window of your dungeons, runs, guild board and
+  instances used this hour. Two sharing switches, off by default, add a
+  guild board of each player's best and live pace between KitnEssentials
+  teammates.
+
+---
+
 ## v4.16.38
 
 ### WoW Forever only
