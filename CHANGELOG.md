@@ -1,5 +1,20 @@
 # [Changelog](https://github.com/Bmwascher/KitnEssentials/blob/main/CHANGELOG.md)
 
+## v4.16.38
+
+### WoW Forever only
+
+- Damage Meter gains a Threat view: pick Threat from a window's right-click
+  selector or its Type dropdown, and that window lists the group's threat
+  on your target (or your friendly target's target, or the first boss),
+  showing who holds aggro and how close everyone else is to pulling it.
+  Threat Bars picks the layout, Aggro Edge or Pull Aggro Row, and Show Pets
+  lists pets; both sit on the Behavior tab. Two sounds, 80% Warning and
+  Lost Aggro, are off until you turn them on. Segment and Report leave a
+  Threat window, and it costs nothing unless one is on screen.
+
+---
+
 ## v4.16.37
 
 ### Both clients
