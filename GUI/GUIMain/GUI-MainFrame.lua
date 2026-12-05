@@ -119,6 +119,7 @@ GUIFrame.sidebarConfig = {
                     KickTracker = { "interrupt tracker" },
                     PartyStops = { "stop", "party" },
                 } },
+            { id = "RunSummary",                  text = "Run Summary", keywords = { "run", "runs", "summary", "boss", "kills", "record", "best", "clear", "timer", "pace", "instance", "this hour", "deaths", "guild board", "leave line" } },
         },
     },
     {

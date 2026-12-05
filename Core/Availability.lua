@@ -189,6 +189,7 @@ local FOREVER_ALLOWED = {
     AutomationDruidStayInForm = true,
     CombatLogger = true,
     MerchantPages = true,
+    RunSummary = true,
     Scout = true,
     -- Skinning: RestedXP, its three tabs, Forever only.
     SkinRestedXP = true,
@@ -217,6 +218,7 @@ local FOREVER_ONLY = {
     Scout = true,
     RareAlert = true,
     SwingTimer = true,
+    RunSummary = true,
 }
 
 -- Ids are module names, sidebar rows, sub-tabs and optional integrations.

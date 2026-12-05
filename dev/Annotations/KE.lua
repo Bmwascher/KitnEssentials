@@ -222,6 +222,7 @@ function KE_Context:UnsubscribeSpec(key) end
 ---@field DataSources table<string, string>
 ---@field BuildData fun(name: string): table?, string?
 ---@field CC_TRACKER_SEEDS table
+---@field RunRules table
 ---@field PartyStopsRules table
 ---@field PartyStopsData table
 ---@field PlateSlots table

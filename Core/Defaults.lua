@@ -2574,6 +2574,42 @@ local Defaults = {
                 Strata = "MEDIUM",
                 Position = DefaultPosition(0, 312),
             },
+            RunSummary = {
+                Enabled = false,
+
+                LeaveLine = true,
+                LeaveTime = true,
+                LeaveBest = true,
+                LeaveBosses = true,
+                LeaveWipes = true,
+                LeaveDeaths = true,
+                LeaveXP = true,
+                LeaveLevel = true,
+                LeaveCoins = true,
+                LeaveItem = true,
+                LeaveRep = false,
+                LeaveRunsToLevel = false,
+                LeaveRaids = false,
+                AutoPost = false,
+
+                EnterLine = true,
+                FirstKillLine = true,
+                RecordLine = true,
+                EveryKillLine = false,
+                HourWarning = true,
+
+                TimerEnabled = false,
+                TimerCollapsed = false,
+
+                ShareBoard = false,
+                SharePace = false,
+                BoardNearLevel = true,
+
+                anchorFrameType = "UIPARENT",
+                ParentFrame = "UIParent",
+                Strata = "MEDIUM",
+                Position = { AnchorFrom = "TOPRIGHT", AnchorTo = "TOPRIGHT", XOffset = -10, YOffset = -590 },
+            },
             DungeonCasts = {
                 Enabled = false,
 

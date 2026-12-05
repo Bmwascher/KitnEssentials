@@ -323,6 +323,7 @@ local HELP_ENTRIES = {
     { text = "skins [verify | rerun <key>]", feature = "SkinAPI" },
     { text = "trash", feature = "DungeonTrash" },
     { text = "training", feature = "WhatsTraining" },
+    { text = "runs", feature = "RunSummary" },
     { text = "conflicts" },
     { text = "resetgui" },
 }
@@ -480,6 +481,13 @@ SlashCmdList["KITNESSENTIALS"] = function(msg)
         if KE.db and KE.db.global then
             KE.db.global.GUIState = { frame = {} }
             KE.db.global._guiReset = true
+        end
+    elseif msg == "runs" and KE:IsFeatureAvailable("RunSummary") then
+        local runSummary = KitnEssentials and KitnEssentials:GetModule("RunSummary", true)
+        if runSummary and runSummary:IsEnabled() then
+            runSummary:OpenWindow()
+        else
+            KE:Print("Run Summary is off. Turn it on under Dungeon Tools.")
         end
     elseif msg == "trash" then
         -- Diagnostic snapshot of the Dungeon Trash tracker (see DTrash:DumpState).
@@ -1164,7 +1172,7 @@ local PREVIEW_MODULES = {
     "TimeSpiral", "TotemTracker", "DisintegrateTicks", "StasisTracker", "Recuperate", "KickTracker",
     "NoMovementAlert", "GreatVaultAlert", "SecondaryStats", "PotionReady", "AuraExternals", "AuraMovement", "AuraDebuffs", "PartyBuffs",
     "EnemyCounter", "DungeonCasts", "HealerMana", "CCTracker", "PartyStops",
-    "ReadyCheckConsumables", "DeathNotifications",
+    "ReadyCheckConsumables", "DeathNotifications", "RunSummary",
     "Cursor",
     "DamageMeter",
     "MythicPlusTimer", "KeystoneHelper", "TargetedSpells", "LFGReminder",
@@ -1224,7 +1232,7 @@ local SECTION_PREVIEW_MODULES = {
     },
     dungeons_section = {
         "EnemyCounter", "KickTracker", "DungeonCasts", "DeathNotifications",
-        "KeystoneHelper", "TargetedSpells", "LFGReminder", "CCTracker", "PartyStops",
+        "KeystoneHelper", "TargetedSpells", "LFGReminder", "CCTracker", "PartyStops", "RunSummary",
     },
 }
 
