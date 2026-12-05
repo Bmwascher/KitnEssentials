@@ -1,5 +1,20 @@
 # [Changelog](https://github.com/Bmwascher/KitnEssentials/blob/main/CHANGELOG.md)
 
+## v4.16.36
+
+### WoW Forever only
+
+- World Highlights, a new tab on the Quality of Life page, off by default:
+  it lights what you can use in the world (herbs, ore, quest objects,
+  chests, corpses with loot, quest givers and your fishing bobber) with
+  Sparkles, Ring, Beam or Brackets, chosen per object. A node your skill
+  cannot gather yet shows dimmed, and a line under it gives the skill. It
+  turns on the game's interact targeting while it runs and puts your
+  settings back when you turn it off. It stays dark in dungeons and raids,
+  and stands by while another highlight addon runs.
+
+---
+
 ## v4.16.35
 
 ### WoW Forever only
