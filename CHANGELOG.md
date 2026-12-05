@@ -1,5 +1,20 @@
 # [Changelog](https://github.com/Bmwascher/KitnEssentials/blob/main/CHANGELOG.md)
 
+## v4.16.40
+
+### WoW Forever only
+
+- New Waypoint Pin module under Quality of Life, off until you turn it on.
+  A marker floats over whatever you track (a quest, a map pin you drop, a
+  rare), with its distance and travel time in an info box (Ribbon, Brackets
+  or Bare), a Navigator Bar you can move in Edit Mode, and a check mark when
+  you arrive. When the target is off screen the pin slides along the screen
+  edge with an arrow toward it. It can hide the game's own marker, adds
+  `/way` when no other addon owns it, and links with TomTom and RestedXP.
+  Dungeons and raids are left to the game's marker for now.
+
+---
+
 ## v4.16.39
 
 ### WoW Forever only
