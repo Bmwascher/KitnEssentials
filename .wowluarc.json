@@ -29,6 +29,7 @@
       "GetNumClasses", "GetSpecializationInfoForClassID", "GetSpecializationInfoByID",
       "C_CreatureInfo",
       "C_SwingTimer",
+      "UnitIsInInteractRange",
       "AbbreviateNumbers", "CreateAbbreviateConfig",
       "MenuUtil",
       "RAID_CLASS_COLORS",

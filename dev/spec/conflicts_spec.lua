@@ -441,6 +441,93 @@ describe("Core/Conflicts.lua decision layer", function()
     end)
 end)
 
+describe("Core/Conflicts.lua World Highlights rivals", function()
+    local KE
+
+    before_each(function()
+        KE = L.loadConflicts(nil, { forever = true })
+    end)
+
+    -- _G is shared across the whole run, so every case that seeds the rival's
+    -- global must put it back.
+    after_each(function() _G.NaowhForever = nil end)
+
+    local function glimmer(on)
+        return {
+            GlimmerSettings = {
+                Get = function() return on end,
+                Set = function(key, value) on = value; return key end,
+            },
+        }
+    end
+
+    local function liveAddons(loaded, disabled)
+        _G.C_AddOns.IsAddOnLoaded = function(name) return loaded == name end
+        _G.C_AddOns.GetAddOnEnableState = function() return disabled and 0 or 2 end
+    end
+
+    -- A disabled addon keeps running until the reload, so enable state must not
+    -- clear it.
+    it("GetRunningRival names a rival whose code still runs this session", function()
+        for _, case in ipairs({
+            { name = "loaded and enabled",    loaded = "Lueur",            rival = "Lueur" },
+            { name = "loaded, disabled",      loaded = "Lueur", disabled = true, rival = "Lueur" },
+            { name = "not loaded",            loaded = nil,                rival = nil },
+            { name = "bundle, switch off",    loaded = "NaowhForever_QoL", ns = glimmer(false), rival = nil },
+            { name = "bundle, switch on",     loaded = "NaowhForever_QoL", ns = glimmer(true),  rival = "NaowhForever_QoL" },
+            { name = "bundle, unreadable",    loaded = "NaowhForever_QoL", ns = nil,            rival = nil },
+        }) do
+            liveAddons(case.loaded, case.disabled)
+            _G.NaowhForever = case.ns
+            assert.equals(case.rival, KE:GetRunningRival("WorldHighlights"), case.name)
+        end
+    end)
+
+    it("GetRunningRival finds nothing for a module with no row", function()
+        liveAddons("Lueur", false)
+        assert.is_nil(KE:GetRunningRival("NotAModule"))
+    end)
+
+    local function bundleResolver()
+        return KE:BuildConflictQueue({
+            profile = { WorldHighlights = { Enabled = true } },
+            isLoaded = function(name) return name == "NaowhForever_QoL" end,
+            shouldNotLoad = false,
+        })[1].resolver
+    end
+
+    it("the resolver reads the bundle's switch, and unreadable reads as off", function()
+        for _, case in ipairs({
+            { name = "on",            ns = glimmer(true),  active = true },
+            { name = "off",           ns = glimmer(false), active = false },
+            { name = "no settings",   ns = {},             active = false },
+            { name = "no addon",      ns = nil,            active = false },
+            { name = "reader raises", ns = { GlimmerSettings = { Get = function() error("broken") end } }, active = false },
+        }) do
+            _G.NaowhForever = case.ns
+            assert.equals(case.active, bundleResolver().isActive(), case.name)
+        end
+    end)
+
+    it("the resolver turns the bundle's switch off and refuses when it cannot", function()
+        _G.NaowhForever = glimmer(true)
+        assert.is_true(bundleResolver().apply())
+        assert.is_false(_G.NaowhForever.GlimmerSettings.Get("enabled"))
+
+        _G.NaowhForever = nil
+        assert.is_false(bundleResolver().apply())
+    end)
+
+    it("never prompts on a retail load", function()
+        local retail = L.loadConflicts()
+        assert.same({}, retail:BuildConflictQueue({
+            profile = { WorldHighlights = { Enabled = true } },
+            isLoaded = function(name) return name == "Lueur" end,
+            shouldNotLoad = false,
+        }))
+    end)
+end)
+
 describe("Core/Conflicts.lua prompt queue", function()
     local KE, prompts, disabled, printed
 
