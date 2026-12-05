@@ -174,7 +174,7 @@ read_globals = {
     "UnitIsBossMob", "UnitIsTapDenied", "UnitIsGroupLeader",
     "UnitHasVehicleUI", "UnitInVehicle", "UnitOnTaxi",
     "UnitAffectingCombat", "UnitCanAssist", "UnitCanAttack", "UnitCreatureFamily",
-    "UnitThreatSituation", "UnitPlayerControlled",
+    "UnitThreatSituation", "UnitDetailedThreatSituation", "UnitPlayerControlled",
     "UnitInParty", "UnitInRaid", "UnitIsVisible",
     "UnitFactionGroup", "UnitSpellHaste", "UnitStat",
 
@@ -212,7 +212,7 @@ read_globals = {
 
     -- Instance / Group
     "IsInInstance", "GetInstanceInfo", "GetMinimapZoneText",
-    "IsInRaid", "IsInGroup", "IsInGuild", "GetNumGroupMembers", "GetRaidRosterInfo", "GetRaidDifficultyID",
+    "IsInRaid", "IsInGroup", "IsInGuild", "GetNumGroupMembers", "GetNumSubgroupMembers", "GetRaidRosterInfo", "GetRaidDifficultyID",
     "IsWargame", "IsArenaSkirmish", "SendChatMessage", "LE_PARTY_CATEGORY_INSTANCE", "LE_PARTY_CATEGORY_HOME",
 
     -- Auras

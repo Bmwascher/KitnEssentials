@@ -218,6 +218,12 @@ function DM:EnsureDock()
     if KE.FrameChooser then KE.FrameChooser:RegisterProxy(dock, DockClaims) end
     KE:AnnounceAnchorTarget("KE_DamageMeter_Dock")
 
+    -- Every path that shows or hides the dock lands here, whichever setting drove it.
+    if self.threatOffered then
+        dock:HookScript("OnShow", function() DM:OnThreatFrameShown() end)
+        dock:HookScript("OnHide", function() DM:SyncThreatWatch() end)
+    end
+
     return dock
 end
 

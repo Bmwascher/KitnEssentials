@@ -1,6 +1,7 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
     <Script file="Core.lua"/>
     <Script file="History.lua"/>
+    <Script file="Threat.lua"/>
     <Script file="Window.lua"/>
     <Script file="Detail.lua"/>
     <Script file="Selector.lua"/>

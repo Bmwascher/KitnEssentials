@@ -2,8 +2,8 @@
 -- ║  DamageMeter/Selector.lua                                ║
 -- ║  Module: Damage Meter                                    ║
 -- ║  Purpose: In-window view-selector overlay. Right-click   ║
--- ║           the bar box -> the body is replaced by a 2x4   ║
--- ║           card grid of the 8 view types; clicking a card ║
+-- ║           the bar box -> the body is replaced by a       ║
+-- ║           card grid of the view types; clicking a card   ║
 -- ║           sets a per-window view override (Core:         ║
 -- ║           SetWindowView) and keeps any pinned session    ║
 -- ║           (stored or history). Mirror of Detail.lua's    ║
@@ -44,6 +44,9 @@ local VIEW_GRID = {
     { type = Enum.DamageMeterType.Interrupts,           label = "Interrupts",          icon = ICON .. "dm_interrupt.tga" },
     { type = Enum.DamageMeterType.Dispels,              label = "Dispels",             icon = ICON .. "dm_dispel.tga" },
 }
+if DM.threatOffered then
+    VIEW_GRID[#VIEW_GRID + 1] = { type = DM.THREAT_TYPE, label = "Threat", icon = ICON .. "dm_threat.tga" }
+end
 
 local GRID_COLS = 2
 local GRID_PAD = 4
@@ -66,7 +69,7 @@ function DM:PaintSelectorActive(W, activeType)
     end
 end
 
--- Re-tiles the 8 cards into a 2-column grid on the scroll content child. Called on
+-- Re-tiles the cards into a 2-column grid on the scroll content child. Called on
 -- open and on the viewport's OnSizeChanged (the dock resizes the body). All plain
 -- numbers; guarded against a zero/!sized viewport (first layout).
 function DM:LayoutSelector(W)
@@ -145,7 +148,7 @@ local function MakeViewCard(parent, W, def)
 end
 
 -- Lazily build W.selector: a container over the body (same anchors as W.detail) with a
--- scroll viewport + content child holding the 8 view cards. Idempotent. Right-click
+-- scroll viewport + content child holding the view cards. Idempotent. Right-click
 -- (or a background click on a gap / empty area) closes -- the view + content don't
 -- capture mouse, so those clicks fall through to the container; cards handle their own.
 -- Frame level above the bars so it covers them; the body is hidden on open.

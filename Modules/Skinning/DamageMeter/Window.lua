@@ -6,7 +6,7 @@
 -- ║           path (secret-safe SetValue + text gating) is   ║
 -- ║           built in the next chunk. Each window is a      ║
 -- ║           header + scroll viewport + content child, with ║
--- ║           up to BAR_POOL_SIZE bars built on demand, laid ║
+-- ║           up to its cap of bars built on demand, laid    ║
 -- ║           out top-to-bottom on the pixel grid.           ║
 -- ╚══════════════════════════════════════════════════════════╝
 
@@ -64,8 +64,9 @@ local nickByGUID = {}
 ---------------------------------------------------------------------------------
 -- Constants
 --
--- BAR_POOL_SIZE is the most bar rows a window ever builds; DM:EnsureBars
--- builds them on demand up to it (VisibleBars is clamped against it).
+-- BAR_POOL_SIZE is the most bar rows a window builds, and VisibleBars is clamped
+-- against it. A Threat window may build up to THREAT_ROW_CAP. DM:EnsureBars builds
+-- on demand up to the window's limit.
 -- RANK_STRINGS caches the "N." rank labels so the render path never builds
 -- them per tick.
 ---------------------------------------------------------------------------------
@@ -83,6 +84,9 @@ end
 -- label ranks without rebuilding the strings per tick.
 DM.RANK_STRINGS = RANK_STRINGS
 DM.BAR_POOL_SIZE = BAR_POOL_SIZE
+-- Forty players, forty pets and the pull row. A Threat sort can put the holder
+-- anywhere, so the whole list stays reachable.
+local THREAT_ROW_CAP = 81
 
 -- Sample rows for the settings preview, filling what a window's real rows leave
 -- empty. Plain numbers only and no identity fields, so the hover tip and the
@@ -342,11 +346,12 @@ local function MakeBar(parent, db)
     return bar
 end
 
--- Builds bar rows up to n, capped at the pool size; rows are never destroyed.
+-- Builds bar rows up to n, capped at the window's limit; rows are never destroyed.
 -- Geometry comes from the window's cached snap values, never a frame getter,
 -- so a combat tick can call it.
 function DM:EnsureBars(W, n)
-    if n > BAR_POOL_SIZE then n = BAR_POOL_SIZE end
+    local cap = W._isThreat and THREAT_ROW_CAP or BAR_POOL_SIZE
+    if n > cap then n = cap end
     local built = #W.bars
     if built >= n then return end
     local db = self.db
@@ -399,6 +404,11 @@ function DM:CreateWindow(winIdx)
 
     -- Root window frame.
     W.frame = CreateFrame("Frame", "KE_DamageMeter_Window" .. winIdx, parent)
+    -- Removing or disabling one window hides its frame with the dock still shown.
+    if self.threatOffered then
+        W.frame:HookScript("OnShow", function() DM:OnThreatFrameShown() end)
+        W.frame:HookScript("OnHide", function() DM:SyncThreatWatch() end)
+    end
     if self.db and self.db.Strata then
         W.frame:SetFrameStrata(self.db.Strata)
     end
@@ -868,6 +878,7 @@ function DM:AnchorHeaderStart(W)
     if W.header and not (W.headerIcon and W.headerIcon:IsShown()) then
         W.header:ClearAllPoints()
         W.header:SetPoint("LEFT", W.headerBar, "LEFT", inset, 0)
+        if W._isThreat then self:SyncThreatHeader(W) end
     end
 end
 
@@ -903,6 +914,10 @@ function DM:ReapplyBarVisuals(W)
     -- ShowTypeIcon (or the header font) re-evaluates the meter-type glyph + title anchor --
     -- that block is otherwise dirty-gated on meter/session type, which a toggle doesn't move.
     W._headerType = nil
+    if W.threatMsg then
+        KE:ApplyFontToText(W.threatMsg, face, size, outline)
+        W.threatMsg:SetTextColor(0.6, 0.6, 0.6)
+    end
     for i = 1, #W.bars do
         local bar = W.bars[i]
         local row = bar.row
@@ -922,6 +937,8 @@ function DM:ReapplyBarVisuals(W)
         -- The name gap is pixel-snapped and the layout key does not carry the pixel
         -- size, so a settings apply is what re-snaps it.
         bar._layoutKey = nil
+        bar._threatValKey = nil
+        bar._threatOutlineSet = nil
     end
 
     -- The detail panel (Detail.lua) is lazily built once on first bar click, so it
@@ -1021,6 +1038,31 @@ local function _AnyOverlayOpen(W)
     return W._selectorOpen or W._detailOpen or W._segMenuOpen
 end
 
+-- Settings and Reset are the two rightmost buttons, so hiding the other two moves nothing.
+local THREAT_STRIP_ROOM = 38
+local THREAT_CLOCK_ROOM = 50
+
+-- The buttons a Threat window keeps, and how far its title may run.
+function DM:SyncThreatHeader(W)
+    if not self.threatOffered then return end
+    local db = self.db
+    local show = not db or db.ShowHeaderIcons ~= false
+    local btns = W.headerBtns
+    if btns and show then
+        btns.segment:SetShown(not W._isThreat)
+        btns.report:SetShown(not W._isThreat)
+    end
+    if not W._isThreat then return end
+    if W._segMenuOpen and self.CloseSegmentMenu then self:CloseSegmentMenu(W) end
+    local room = (show and not (db and db.HeaderIconsMouseover)) and THREAT_STRIP_ROOM or 4
+    if db and db.ShowCombatClock and self._winDisplayPos and self._winDisplayPos[W.idx] == 1 then
+        -- The clock's own anchor in ApplyHeaderIcons, which stays where it is.
+        room = ((show and not db.HeaderIconsMouseover) and 74 or 4) + THREAT_CLOCK_ROOM
+    end
+    W.header:SetPoint("RIGHT", W.headerBar, "RIGHT", -room, 0)
+    W.header:SetWordWrap(false)
+end
+
 function DM:ApplyHeaderIcons(W)
     if not W or not W.headerBtns then return end
     local db = self.db
@@ -1057,6 +1099,7 @@ function DM:ApplyHeaderIcons(W)
         for _, b in pairs(W.headerBtns) do
             b:Hide()
         end
+        self:SyncThreatHeader(W)
         if W._headerIconHover then
             self:_UnwireHeaderHover(W)
         end
@@ -1068,6 +1111,7 @@ function DM:ApplyHeaderIcons(W)
     for _, b in pairs(W.headerBtns) do
         b:Show()
     end
+    self:SyncThreatHeader(W)
 
     if mouseover then
         for _, b in pairs(W.headerBtns) do
@@ -1297,7 +1341,8 @@ function DM:UpdateCombatClock(W, session, authoritative)
     -- out-of-combat fallback -- splitting on the pin alone would miss the case
     -- where a key-completing kill makes the bars fall back to a run-level
     -- session the live clock never timed. Both fields are plain.
-    local storedID = self.EffectiveSessionID and self:EffectiveSessionID(W)
+    -- Threat has no stored fight, so a pin cannot hide the live clock.
+    local storedID = not (session and session.isThreat) and self.EffectiveSessionID and self:EffectiveSessionID(W)
     local duration
     if storedID then
         duration = session and session.durationSeconds
@@ -1377,6 +1422,9 @@ function DM:BlankCombatClock()
     end
 end
 
+-- Stands in for a Threat session, so a clock tick never reads threat.
+local THREAT_CLOCK_SESSION = { isThreat = true }
+
 -- The clock, and nothing else. Calling Tick here would repaint every bar and
 -- total on every clock tick; the split also lets the totals keep a kill's
 -- finalize delay while the clock lands at once.
@@ -1391,7 +1439,10 @@ function DM:RepaintCombatClock(authoritative)
             local cfg = self:ResolveWindowConfig(idx)
             if cfg and cfg.Enabled then
                 local meterType = self:EffectiveMeterType(idx, cfg)
-                local session = self:ResolveRenderSession(W, cfg, meterType)
+                local session = THREAT_CLOCK_SESSION
+                if meterType ~= self.THREAT_TYPE then
+                    session = self:ResolveRenderSession(W, cfg, meterType)
+                end
                 self:UpdateCombatClock(W, session, authoritative)
             end
             return
@@ -1486,6 +1537,30 @@ end
 -- Per-attribute dirty caches: only touch a widget when its value actually changed.
 ---------------------------------------------------------------------------------
 
+-- The gray line under a Threat window's rows, made on first need. top is the
+-- height of the rows above it, so a bar height change moves it too.
+function DM:PaintThreatLine(W, text, top)
+    local line = W.threatMsg
+    local db = self.db
+    if not line then
+        line = W.content:CreateFontString(nil, "OVERLAY")
+        line:SetJustifyH("LEFT")
+        line:SetWordWrap(false)
+        KE:ApplyFontToText(line, db and db.FontFace, db and db.FontSize, db and db.FontOutline)
+        line:SetTextColor(0.6, 0.6, 0.6)
+        W.threatMsg = line
+    end
+    if W._threatLineText ~= text or W._threatLineTop ~= top then
+        W._threatLineText, W._threatLineTop = text, top
+        local y = -top - 3
+        line:ClearAllPoints()
+        line:SetPoint("TOPLEFT", W.content, "TOPLEFT", 3, y)
+        line:SetPoint("TOPRIGHT", W.content, "TOPRIGHT", -3, y)
+        line:SetText(text)
+    end
+    line:Show()
+end
+
 -- Repaints one window. Resolves the live per-context config, sets the header to
 -- a readable "<Session> <Type>" label, pulls the cached session (memoized per
 -- Tick by Core), and renders up to VisibleBars (hard-clamped to the pool size)
@@ -1522,6 +1597,12 @@ function DM:RenderWindow(W)
     -- bars red instead of the classless gray fallback -- it reads as the
     -- "enemy" view at a glance. Plain enum compare; stashed for the per-bar color block.
     W._isEnemyTaken = (meterType == Enum.DamageMeterType.EnemyDamageTaken)
+    local isThreat = meterType == self.THREAT_TYPE
+    -- Here, not in Tick: a deferred render is the first to learn of a new view.
+    if isThreat ~= (W._isThreat == true) then
+        W._isThreat = isThreat
+        self:SyncThreatWatch()
+    end
 
     -- Keep the frame/viewport sized to the live appearance DB (dirty-gated, so a
     -- steady config is free). Without a size the body collapses and bars vanish.
@@ -1562,6 +1643,8 @@ function DM:RenderWindow(W)
         -- W._headerType so a live "Theme Color Header" toggle (or a theme change)
         -- re-enters this block and repaints; a meter-type switch keeps it correct too.
         self:ApplyHeaderColor(W)
+        W._threatTitle = nil
+        self:SyncThreatHeader(W)
     end
 
     -- Segment/history: W._curSessionID pins a specific stored session
@@ -1571,6 +1654,11 @@ function DM:RenderWindow(W)
     -- whose live session emptied (post-encounter finalize) shows the newest
     -- stored session instead of blanking out.
     local session = self:ResolveRenderSession(W, cfg, meterType)
+
+    if isThreat and session and session.title ~= W._threatTitle then
+        W._threatTitle = session.title
+        W.header:SetText(session.title)
+    end
 
     -- Combat clock (display-position-1 window only; see UpdateCombatClock).
     -- Placed AFTER the session resolution, and that is load-bearing twice over:
@@ -1585,7 +1673,15 @@ function DM:RenderWindow(W)
     -- While the settings are open out of combat, sample rows fill whatever the
     -- real rows leave of the viewport; the real rows keep all their behavior.
     local sampling = self._guiPreview and not InCombatLockdown() and not self._ticker
+    -- Threat has no amounts to continue below, so its samples fill from the top.
+    local threatSampling = isThreat and sampling
+    local threatSampleMax
+    if threatSampling then
+        sources, threatSampleMax = self.ThreatSampleRows(self.db and self.db.Threat and self.db.Threat.Bars)
+    end
     if not sources and sampling then sources = NO_SOURCES end
+    local threatLine = isThreat and not threatSampling and session and session.emptyText or nil
+    if not threatLine and W.threatMsg then W.threatMsg:Hide() end
     -- Sources per class in the session, excluding the player's own. The roster
     -- side excludes the player too; counting one population against the other is
     -- what made a player and an ally of the same class refuse each other.
@@ -1642,13 +1738,14 @@ function DM:RenderWindow(W)
         sources = rev
     end
 
-    -- Render the FULL source list, clamped only by the pool size (40). VisibleBars
+    -- Render the FULL source list, clamped only by the window's limit (40, or
+    -- THREAT_ROW_CAP in a Threat window). VisibleBars
     -- sizes the window (LayoutWindow); rows beyond the viewport land in the scroll
     -- overflow so a raid's whole roster is reachable by wheel -- previously the count
     -- was also clamped to VisibleBars, which left a standalone window with zero
     -- scroll range and the rest of the raid unreachable. #sources is a plain length
     -- (combatSources is a normal array; only the amount FIELDS are secret).
-    local count = math_min(#sources, self.BAR_POOL_SIZE)
+    local count = math_min(#sources, isThreat and THREAT_ROW_CAP or self.BAR_POOL_SIZE)
 
     -- The FULL source list: not the viewport, and not the bar pool either.
     -- isLocalPlayer and classFilename are both NeverSecret, so this reads nothing
@@ -1692,8 +1789,13 @@ function DM:RenderWindow(W)
     -- the body edge (no bleed into the next stacked window).
     local stride = W._snapStride or 1
     if stride <= 0 then stride = 1 end
-    local span = DM.RowSpan(count, stride, W._snapSpacing)
     local viewH = (W.body and W.body:GetHeight()) or 0
+    -- The empty line takes a row slot, so the wheel reaches it below a full window.
+    -- Under two rows of room it takes none: the own-row pin stops at the last data
+    -- row, so scrolling onto the line would take the own row off screen.
+    local lineSlot = threatLine and viewH >= DM.RowSpan(2, stride, W._snapSpacing)
+    local span = DM.RowSpan(lineSlot and count + 1 or count, stride, W._snapSpacing)
+    if threatLine then self:PaintThreatLine(W, threatLine, count * stride) end
     W._scrollMax = math_max(0, span - viewH)
     if W.body then
         local cur = W.body:GetVerticalScroll() or 0
@@ -1746,10 +1848,12 @@ function DM:RenderWindow(W)
     -- player's own row is meaningful for their role -- Damage views pin
     -- DAMAGER/TANK, Healing views pin HEALER, every other view never pins.
     local pinSource, pinRank, pinSlot
-    if self.db and self.db.AlwaysShowSelf and count >= 1 and not isDeaths then
+    if self.db and (self.db.AlwaysShowSelf or isThreat) and count >= 1 and not isDeaths then
         local pinRoles = PIN_ROLES[meterType]
         local allowPin = false
-        if pinRoles then
+        if isThreat then
+            allowPin = true
+        elseif pinRoles then
             -- The player's OWN assigned role: a plain string ("TANK" / "HEALER" /
             -- "DAMAGER" / "NONE"), read fresh each tick so a role swap applies on
             -- the next paint. "NONE" (solo / world content, no assigned role)
@@ -1759,7 +1863,14 @@ function DM:RenderWindow(W)
         end
         if allowPin then
             local inView = false
-            for i = firstVis, lastVis do
+            local viewFirst, viewLast = firstVis, lastVis
+            -- firstVis and lastVis carry a culling margin past the viewport; a Threat
+            -- own row must be wholly on screen.
+            if isThreat and viewH > 0 and span > viewH + 0.5 then
+                viewFirst = math_ceil(scroll / stride) + 1
+                viewLast = math_min(count, math_floor((scroll + viewH - DM.RowSpan(0, stride, W._snapSpacing)) / stride))
+            end
+            for i = viewFirst, viewLast do
                 local s = sources[i]
                 if s and s.isLocalPlayer then inView = true; break end
             end
@@ -1789,11 +1900,12 @@ function DM:RenderWindow(W)
     -- filled + shown; sample rows take the slots after the real ones while
     -- sampling; everything else is hidden (no stale bar lingers).
     local maxAmount = session and session.maxAmount
+    if threatSampling then maxAmount = threatSampleMax end
     -- The scroll range above follows the real rows only, so they never scroll.
     -- Every bar-pool slot below the real rows gets a sample row; the body
     -- ScrollFrame clips those past the window's bottom.
     local nSamples, samples, sampleMax = 0, nil, nil
-    if sampling then
+    if sampling and not isThreat then
         nSamples = DM.SampleCount(BAR_POOL_SIZE, count)
         local real = sources[count]
         samples, sampleMax = DM.SampleRows(W, nSamples, count, isDeaths, real and real.totalAmount, maxAmount)
@@ -1803,6 +1915,10 @@ function DM:RenderWindow(W)
     -- is on screen.
     W._sampleShown = nSamples > 0 or nil
     W._realCount = count
+    if threatSampling then
+        W._sampleShown = true
+        W._realCount = 0
+    end
     local lastRow = math_max(lastVis, count + nSamples)
     -- A list longer than the viewport, or a scroll, needs rows not built yet.
     if lastRow > #W.bars then self:EnsureBars(W, lastRow) end
@@ -1831,6 +1947,83 @@ function DM:RenderWindow(W)
             if row:IsShown() then row:Hide() end
         end
     end
+end
+
+local THREAT_BLOCK_COLORS = {
+    amber = { 0xB4 / 255, 0x79 / 255, 0x0A / 255 },
+    red = { 0xC8 / 255, 0x23 / 255, 0x1C / 255 },
+}
+-- The value sits 3 from the row's right edge; the same gap on its left centers it.
+local THREAT_BLOCK_PAD = 3
+
+-- The number's color, the block behind it and the own-row outline. The block gets
+-- its left edge from an anchor, as the name gets its right edge, and never measures
+-- the value: bars are pooled, so this string may have held another view's secret
+-- text, and its measured width can stay secret after a plain SetText.
+function DM:PaintThreatValue(bar, src, db)
+    local row = bar.row
+    bar._threatDressed = true
+    local tier = src.threatBlock
+
+    local tcol = db.BarTextColor
+    local colorKey = (tier and "white") or tcol
+    if bar._threatValKey ~= colorKey then
+        bar._threatValKey = colorKey
+        -- The next non-Threat paint sets the bar text color again.
+        bar._cachedValColorTbl = nil
+        if tier then
+            row.value:SetTextColor(1, 1, 1)
+        else
+            row.value:SetTextColor((tcol and tcol[1]) or 1, (tcol and tcol[2]) or 1, (tcol and tcol[3]) or 1)
+        end
+    end
+
+    local block = bar.threatBlock
+    if tier then
+        if not block then
+            block = row.fill:CreateTexture(nil, "OVERLAY", nil, -1)
+            block:SetTexture("Interface\\Buttons\\WHITE8X8")
+            block:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 0)
+            block:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
+            block:SetPoint("LEFT", row.value, "LEFT", -THREAT_BLOCK_PAD, 0)
+            bar.threatBlock = block
+        end
+        if bar._threatBlockTier ~= tier then
+            bar._threatBlockTier = tier
+            local c = THREAT_BLOCK_COLORS[tier]
+            block:SetVertexColor(c[1], c[2], c[3], 1)
+        end
+        block:Show()
+    elseif block then
+        block:Hide()
+    end
+
+    local outline = bar.threatOutline
+    if src.isLocalPlayer == true then
+        if not outline then
+            outline = CreateFrame("Frame", nil, row, "BackdropTemplate")
+            outline:SetAllPoints(row)
+            outline:SetFrameLevel(row:GetFrameLevel() + 3)
+            bar.threatOutline = outline
+        end
+        if not bar._threatOutlineSet then
+            bar._threatOutlineSet = true
+            outline:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = KE:GetPixelSize() })
+            local r, g, b = KE:GetAccentColor("theme")
+            outline:SetBackdropBorderColor(r, g, b, 1)
+        end
+        outline:Show()
+    elseif outline then
+        outline:Hide()
+    end
+end
+
+function DM:ClearThreatDress(bar)
+    bar._threatDressed = nil
+    bar._threatValKey = nil
+    bar._cachedValColorTbl = nil
+    if bar.threatBlock then bar.threatBlock:Hide() end
+    if bar.threatOutline then bar.threatOutline:Hide() end
 end
 
 -- Fills one bar row from a single (pre-sorted) source. `i` is the source's rank
@@ -1916,20 +2109,21 @@ function DM:RenderBar(W, bar, i, src, maxAmount)
     -- Enemy Damage Taken view tints class-less bars red -- Class color mode only;
     -- Custom/Theme keep the user's chosen color. The "\3" sentinel folds this into the dirty
     -- key so a bar reused across a view switch (or once a source resolves a class) repaints.
-    local enemyTint = W._isEnemyTaken and not classColor and colorMode ~= "Custom" and colorMode ~= "Theme"
-    local colorKey = (colorMode == "Custom" and "\1") or (colorMode == "Theme" and "\2")
-        or (enemyTint and "\3") or classFile or "?"
+    -- The pull row marks a line, not a person, so it stays red in every mode.
+    local enemyTint = src.threatPull or (W._isEnemyTaken and not classColor and colorMode ~= "Custom" and colorMode ~= "Theme")
+    local colorKey = (enemyTint and "\3") or (colorMode == "Custom" and "\1") or (colorMode == "Theme" and "\2")
+        or classFile or "?"
     if bar._cachedColorClass ~= colorKey then
         bar._cachedColorClass = colorKey
         local r, g, b
-        if colorMode == "Custom" then
+        if enemyTint then
+            -- Class-less source in the Enemy Damage Taken view, or the pull row: red (0xDD/0x31/0x31).
+            r, g, b = 0xDD / 255, 0x31 / 255, 0x31 / 255
+        elseif colorMode == "Custom" then
             local bc = db.BarColor
             r, g, b = (bc and bc[1]) or 0.6, (bc and bc[2]) or 0.6, (bc and bc[3]) or 0.6
         elseif colorMode == "Theme" then
             r, g, b = KE:GetAccentColor("theme")
-        elseif enemyTint then
-            -- Class-less source in the Enemy Damage Taken view: red (0xDD/0x31/0x31).
-            r, g, b = 0xDD / 255, 0x31 / 255, 0x31 / 255
         else
             r, g, b = (classColor and classColor.r) or 0.6, (classColor and classColor.g) or 0.6, (classColor and classColor.b) or 0.6
         end
@@ -2093,7 +2287,7 @@ function DM:RenderBar(W, bar, i, src, maxAmount)
         local sn = self._selfNick
         if sn == nil then sn = self:ResolveSelfNickname() end
         if sn then nick = sn end
-    elseif not src.isSample then
+    elseif not src.isSample and not src.threatPet then
         local guid = bar._sourceGUID
         -- Truthiness FIRST, never ==/~= -- the GUID itself can be SECRET
         -- (creature rows in instances), and an equality compare on a secret
@@ -2227,7 +2421,9 @@ function DM:RenderBar(W, bar, i, src, maxAmount)
     -- (string, isSecret): a secret string is set unconditionally with the cache
     -- nulled; a plain one is dirty-checked.
     local v, vIsSecret
-    if W._isDeaths then
+    if W._isThreat then
+        v, vIsSecret = src.threatText or "", false
+    elseif W._isDeaths then
         if W._isOverall then
             v, vIsSecret = "", false
         else
@@ -2263,21 +2459,29 @@ function DM:RenderBar(W, bar, i, src, maxAmount)
     -- Dirty-cached on the table reference: the GUI replaces db.BarTextColor with a fresh
     -- table on edit, and ReapplyBarVisuals nils this cache after re-applying the font (which
     -- resets the FontString color), so both a color change and a font change repaint next tick.
-    local tcol = db.BarTextColor
-    if bar._cachedValColorTbl ~= tcol then
-        bar._cachedValColorTbl = tcol
-        row.value:SetTextColor((tcol and tcol[1]) or 1, (tcol and tcol[2]) or 1, (tcol and tcol[3]) or 1)
+    if W._isThreat then
+        self:PaintThreatValue(bar, src, db)
+    else
+        if bar._threatDressed then self:ClearThreatDress(bar) end
+        local tcol = db.BarTextColor
+        if bar._cachedValColorTbl ~= tcol then
+            bar._cachedValColorTbl = tcol
+            row.value:SetTextColor((tcol and tcol[1]) or 1, (tcol and tcol[2]) or 1, (tcol and tcol[3]) or 1)
+        end
     end
 
     -- Rank: "N." label, dirty-cached on the displayed rank (i, passed from the
     -- render loop). Visibility tracks ShowRank every tick.
     if db.ShowRank then
-        if bar._cachedSlot ~= i then
-            bar._cachedSlot = i
-            -- i is the displayed rank (a plain integer — never secret). A pinned
+        -- Threat ranks count people, so the pull row takes 0 (blank) and shifts no one.
+        local shownRank = i
+        if W._isThreat then shownRank = src.threatRank or 0 end
+        if bar._cachedSlot ~= shownRank then
+            bar._cachedSlot = shownRank
+            -- The displayed rank (a plain integer — never secret). A pinned
             -- player can rank beyond the 40-entry RANK_STRINGS cache, so fall back
             -- to building the label; tostring on a plain int is taint-safe.
-            row.rank:SetText(self.RANK_STRINGS[i] or (i .. "."))
+            row.rank:SetText(shownRank > 0 and (self.RANK_STRINGS[shownRank] or (shownRank .. ".")) or "")
         end
         -- Visibility transition-gated (see ShowName above).
         if bar._rankShown ~= true then bar._rankShown = true; row.rank:Show() end

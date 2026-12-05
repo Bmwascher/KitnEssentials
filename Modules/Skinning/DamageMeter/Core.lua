@@ -19,6 +19,12 @@ KE.DamageMeter = DM
 -- Realm Names must not show realms there.
 DM.realmNamesAdmitted = not KE.IsFeatureAvailable or KE:IsFeatureAvailable("DamageMeterRealmNames") == true
 
+-- A string, so a later Enum.DamageMeterType value cannot collide with it. It
+-- stays out of METER_TYPE_NAMES, which SeedOverallMembers walks through the API.
+local THREAT_TYPE = "threat"
+DM.THREAT_TYPE = THREAT_TYPE
+DM.threatOffered = KE.IS_FOREVER == true
+
 local DEBUG_DM = false
 
 -- Module state. editModeRegistered tracks whether the dock mover is currently
@@ -141,6 +147,7 @@ local LibSpec = LibStub("LibSpecialization", true)
 local _raidUnits, _partyUnits = {}, {}
 for i = 1, 40 do _raidUnits[i] = "raid" .. i end
 for i = 1, 4 do _partyUnits[i] = "party" .. i end
+DM.RAID_UNITS, DM.PARTY_UNITS = _raidUnits, _partyUnits
 
 ---------------------------------------------------------------------------------
 -- Module-owned defaults (MPT pattern)
@@ -327,6 +334,17 @@ local DM_DEFAULTS = {
         },
     },
 }
+
+if KE.IS_FOREVER then
+    DM_DEFAULTS.Threat = {
+        Bars = "AggroEdge",     -- "AggroEdge" | "PullRow"; one setting for all windows
+        ShowPets = true,
+        WarnEnabled = false,
+        WarnSound = "Aggro",
+        LostEnabled = false,
+        LostSound = "Aggro",
+    }
+end
 
 ---------------------------------------------------------------------------------
 -- DB Helper
@@ -1066,6 +1084,7 @@ function DM:OnDisable()
     if self.ReleaseChatSize then self:ReleaseChatSize() end
 
     self:UnregisterAllEvents()
+    if self.threatOffered and self.StopThreatWatch then self:StopThreatWatch() end
     if self.castFrame then self.castFrame:UnregisterAllEvents() end
     KE.CombatState:UnregisterListener("DamageMeter")
     if LibSpec then LibSpec.UnregisterGroup(self) end
@@ -1848,6 +1867,10 @@ end
 -- sessionID is non-nil the FromID variant is used (a specific stored session);
 -- otherwise the live FromType variant is used.
 function DM:GetSession(sessionType, dmType, sessionID)
+    -- Ahead of the history branch, so a pinned session cannot blank the view.
+    if dmType == THREAT_TYPE then
+        return self.ThreatSession and self:ThreatSession() or nil
+    end
     -- Negative id = local key-history snapshot (History.lua). The API only
     -- ever issues positive ids, so this cannot shadow a live session; the
     -- serve is a plain table read (no pcall needed). Resolved at runtime —
@@ -2257,6 +2280,7 @@ end
 -- ends the member's place in the harvestable set. A leaver who cannot be named
 -- could be anyone, so an unreadable roster closes recording.
 function DM:OnRosterChanged()
+    if self.threatOffered and self.ThreatRosterChanged then self:ThreatRosterChanged() end
     local recorded = next(self.meterSpecByGUID) ~= nil or next(self._specHarvestSet) ~= nil
     -- Leavers are marked while an ally row can resolve. Outside that, the next
     -- entry starts a fresh watch or promotes a watched fight.
@@ -2955,6 +2979,10 @@ function DM:ReportView(rest, winIdx)
         return
     end
     local meterType = self:EffectiveMeterType(winIdx, cfg) or Enum.DamageMeterType.DamageDone
+    if meterType == THREAT_TYPE then
+        KE:Print("Damage Meter: Threat is a live list, so it cannot be reported. Pick another view first.")
+        return
+    end
     local sessionType = cfg.SessionType or Enum.DamageMeterSessionType.Current
     local W = self.windows_rt and self.windows_rt[winIdx]
     -- EffectiveSessionID: the pin, else the Current-empty fallback the bars show
@@ -3333,6 +3361,15 @@ function DM:CurrentSegmentToken()
     return (self.db and self.db._SegSerial) or 0
 end
 
+-- A saved Threat reads as Damage Done where Threat is not offered. It is never
+-- rewritten, so it is still Threat when the profile returns to Forever.
+function DM.ResolveMeterType(saved, offered)
+    if saved == THREAT_TYPE and not offered then
+        return Enum.DamageMeterType.DamageDone
+    end
+    return saved
+end
+
 -- The meter type a window should actually display, honoring a live in-world view
 -- override (right-click selector, Selector.lua). `cfg` is the resolved per-context
 -- config (ResolveWindowConfig); cfg.MeterType is the configured/auto-swap value.
@@ -3346,14 +3383,14 @@ function DM:EffectiveMeterType(winIdx, cfg)
     local window = windows and windows[winIdx]
     local ov = window and window.ViewOverride
     if ov == nil then
-        return cfg and cfg.MeterType
+        return DM.ResolveMeterType(cfg and cfg.MeterType, self.threatOffered)
     end
     if window.ViewOverrideToken == self:CurrentSegmentToken() then
-        return ov
+        return DM.ResolveMeterType(ov, self.threatOffered)
     end
     window.ViewOverride = nil
     window.ViewOverrideToken = nil
-    return cfg and cfg.MeterType
+    return DM.ResolveMeterType(cfg and cfg.MeterType, self.threatOffered)
 end
 
 -- In-world view pick (right-click selector, Selector.lua). Writes a per-window view
@@ -3933,6 +3970,7 @@ do
         [Enum.DamageMeterType.Dispels]              = I .. "dm_dispel.tga",
         [Enum.DamageMeterType.Deaths]               = I .. "dm_deaths.tga",
     }
+    if DM.threatOffered then DM.METER_TYPE_ICONS[THREAT_TYPE] = I .. "dm_threat.tga" end
 end
 
 -- Single source of truth for a window's human label -- the EXACT string the
@@ -3942,6 +3980,7 @@ end
 -- nil-guarded: a missing meter-type key falls back to "Damage Done". Plain enum
 -- table lookups + string concat -- the enum config values are never secret.
 function DM:FormatWindowLabel(meterType, sessionType)
+    if meterType == THREAT_TYPE then return "Threat" end
     local typeName = self.METER_TYPE_NAMES[meterType] or "Damage Done"
     local sessName = self.SESSION_TYPE_NAMES[sessionType]
     if sessName and sessionType ~= Enum.DamageMeterSessionType.Current then
@@ -3970,7 +4009,9 @@ end
 function DM:CachedSession(sessionType, dmType, sessionID)
     self._sessionCache = self._sessionCache or {}
 
-    local key = (sessionID and ("id:" .. sessionID) or ("t:" .. sessionType)) .. ":" .. dmType
+    -- One key whatever the pin: two Threat windows share one read per Tick.
+    local key = dmType == THREAT_TYPE and THREAT_TYPE
+        or ((sessionID and ("id:" .. sessionID) or ("t:" .. sessionType)) .. ":" .. dmType)
 
     local cached = self._sessionCache[key]
     if cached ~= nil then
@@ -3995,6 +4036,12 @@ end
 -- a fresh pull's empty first ticks). Runtime-only field, re-resolved every render,
 -- so a reset/wipe of stored sessions self-heals on the next paint.
 function DM:ResolveRenderSession(W, cfg, meterType)
+    if meterType == THREAT_TYPE then
+        W._fallbackSessionID = nil
+        -- Tick renders hidden windows too; a hidden Threat window must read nothing.
+        if not W.frame:IsVisible() then return nil end
+        return self:CachedSession(cfg.SessionType, meterType, W._curSessionID)
+    end
     local session = self:CachedSession(cfg.SessionType, meterType, W._curSessionID)
     W._fallbackSessionID = nil
     if not W._curSessionID
@@ -4147,7 +4194,9 @@ function DM:Tick(skipQuiet)
     for _, W in ipairs(self:VisibleWindows(context)) do
         local nowType = self:EffectiveMeterType(W.idx, self:ResolveWindowConfig(W.idx, context))
         local nowSeq = TypeSeq(nowType)
-        if not (skipQuiet and DM.PaintSkip(W._paintType, W._paintSeq, nowType, nowSeq, W._detailOpen)) then
+        -- No meter event moves Threat's sequence, so it counts as always due.
+        local alwaysDue = W._detailOpen or nowType == THREAT_TYPE
+        if not (skipQuiet and DM.PaintSkip(W._paintType, W._paintSeq, nowType, nowSeq, alwaysDue)) then
             if (debugprofilestop() - frameStart) > budget then
                 if not deferred then deferred = {} end
                 deferred[#deferred + 1] = W

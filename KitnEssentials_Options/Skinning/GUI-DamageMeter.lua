@@ -13,6 +13,7 @@ local pairs = pairs
 local ipairs = ipairs
 local tostring = tostring
 local CreateFrame = CreateFrame
+local PlaySoundFile = PlaySoundFile
 local math_max = math.max
 local math_floor = math.floor
 
@@ -32,7 +33,7 @@ local CLOSE_TEX = "Interface\\AddOns\\KitnEssentials\\Media\\GUITextures\\KitnCu
 
 -- Ordered option lists for the per-context default-display rows.
 -- Order mirrors the in-world view-selector grid (Selector.lua VIEW_GRID) so the GUI
--- default-type picker offers the same eight types the right-click selector does.
+-- default-type picker offers the same types the right-click selector does.
 local METER_TYPE_OPTIONS = {
     { key = Enum.DamageMeterType.DamageDone,           text = "Damage Done" },
     { key = Enum.DamageMeterType.HealingDone,          text = "Healing Done" },
@@ -43,6 +44,12 @@ local METER_TYPE_OPTIONS = {
     { key = Enum.DamageMeterType.Interrupts,           text = "Interrupts" },
     { key = Enum.DamageMeterType.Dispels,              text = "Dispels" },
 }
+do
+    local meter = KitnEssentials:GetModule("DamageMeter", true)
+    if meter and meter.threatOffered then
+        METER_TYPE_OPTIONS[#METER_TYPE_OPTIONS + 1] = { key = meter.THREAT_TYPE, text = "Threat" }
+    end
+end
 
 local SEGMENT_OPTIONS = {
     { key = Enum.DamageMeterSessionType.Current, text = "Current" },
@@ -1268,10 +1275,11 @@ local function BuildWindowsTab(scrollChild, yOffset, db, manager)
         local w = db.Windows[idx]
         local cfg = w and w.Contexts and (w.Contexts[ctx] or w.Contexts.Default)
         if not cfg then return "", "", "" end
-        local meterType = cfg.MeterType or Enum.DamageMeterType.DamageDone
+        local meterType = DM.ResolveMeterType(cfg.MeterType, DM.threatOffered) or Enum.DamageMeterType.DamageDone
         local sessionType = cfg.SessionType or Enum.DamageMeterSessionType.Current
         local full = DM.FormatWindowLabel and DM:FormatWindowLabel(meterType, sessionType) or ""
-        return TYPE_TEXT[meterType] or "", SEGMENT_TEXT[sessionType] or "", full
+        local segmentText = meterType ~= DM.THREAT_TYPE and SEGMENT_TEXT[sessionType] or ""
+        return TYPE_TEXT[meterType] or "", segmentText, full
     end
 
     local schematic
@@ -1591,8 +1599,11 @@ local function BuildWindowsTab(scrollChild, yOffset, db, manager)
 
             local typeDd = GUIFrame:CreateDropdown(rowW, "", {
                 options = METER_TYPE_OPTIONS,
-                value = cfg.MeterType or Enum.DamageMeterType.DamageDone,
-                callback = function(key) writeField("MeterType", key) end,
+                value = DM.ResolveMeterType(cfg.MeterType, DM.threatOffered) or Enum.DamageMeterType.DamageDone,
+                callback = function(key)
+                    writeField("MeterType", key)
+                    manager:UpdateAll(db.Enabled ~= false)
+                end,
                 onHover = RowHover,
             })
             rowW:AddWidget(typeDd, COL_TYPE)
@@ -1607,7 +1618,13 @@ local function BuildWindowsTab(scrollChild, yOffset, db, manager)
                 onHover = RowHover,
             })
             rowW:AddWidget(segDd, COL_SEG)
-            manager:Register(segDd, "all")
+            -- Threat has no session, so this window's Segment has nothing to choose.
+            local segGroup = "dmseg" .. idx
+            manager:SetCondition(segGroup, function()
+                local now = window.Contexts[ctx] or window.Contexts.Default or {}
+                return DM.ResolveMeterType(now.MeterType, DM.threatOffered) ~= DM.THREAT_TYPE
+            end)
+            manager:Register(segDd, segGroup)
 
             cardDisplay:AddRow(rowW, isLast and Theme.rowHeightLast or Theme.rowHeight, isLast and 0 or nil)
         end
@@ -2288,6 +2305,115 @@ local function BuildBehaviorTab(scrollChild, yOffset, db, manager)
     cardPerf:AddRow(rowPerf, Theme.rowHeightLast, 0)
 
     yOffset = cardPerf:GetNextOffset()
+
+    local threat = DM and DM.threatOffered and db.Threat
+    if not threat then return yOffset end
+
+    ----------------------------------------------------------------
+    -- Threat
+    ----------------------------------------------------------------
+    local cardThreat = GUIFrame:CreateCard(scrollChild, "Threat", yOffset)
+    manager:Register(cardThreat, "all")
+
+    local rowThreat = GUIFrame:CreateRow(cardThreat.content, Theme.rowHeightLast)
+    local barsDd = GUIFrame:CreateDropdown(rowThreat, "Threat Bars", {
+        options = {
+            { key = DM.THREAT_EDGE,     text = "Aggro Edge" },
+            { key = DM.THREAT_PULL_ROW, text = "Pull Aggro Row" },
+        },
+        value = threat.Bars == DM.THREAT_PULL_ROW and DM.THREAT_PULL_ROW or DM.THREAT_EDGE,
+        tooltip = "Aggro Edge fills each bar by how close that person is to pulling, with the holder first. " ..
+            "Pull Aggro Row shows raw threat, with one row for the point where you pull. Applies to every Threat window.",
+        callback = function(key)
+            threat.Bars = key
+            DM:RequestThreatPaint()
+        end,
+    })
+    rowThreat:AddWidget(barsDd, 0.5)
+    manager:Register(barsDd, "all")
+
+    local petsChk = GUIFrame:CreateCheckbox(rowThreat, "Show Pets", {
+        value = threat.ShowPets ~= false,
+        tooltip = "Lists pets in Threat windows, in their owner's class color.",
+        callback = function(checked)
+            threat.ShowPets = checked
+            DM:RequestThreatPaint()
+        end,
+    })
+    rowThreat:AddWidget(petsChk, 0.5)
+    manager:Register(petsChk, "all")
+    cardThreat:AddRow(rowThreat, Theme.rowHeightLast, 0)
+
+    yOffset = cardThreat:GetNextOffset()
+
+    ----------------------------------------------------------------
+    -- Threat Sound
+    ----------------------------------------------------------------
+    local function PreviewSound(key)
+        if key == "None" or not LSM then return end
+        local path = LSM:Fetch("sound", key, true)
+        if path then PlaySoundFile(path, "Master") end
+    end
+
+    local cardSound = GUIFrame:CreateCard(scrollChild, "Threat Sound", yOffset)
+    manager:Register(cardSound, "all")
+    manager:SetCondition("threatwarn", function() return threat.WarnEnabled == true end)
+    manager:SetCondition("threatlost", function() return threat.LostEnabled == true end)
+    local soundOptions = GUIFrame.BuildSoundOptions()
+
+    local rowWarn = GUIFrame:CreateRow(cardSound.content, Theme.rowHeight)
+    local warnChk = GUIFrame:CreateCheckbox(rowWarn, "80% Warning", {
+        value = threat.WarnEnabled == true,
+        tooltip = "Plays once when you reach 80% of pulling aggro on a mob. Plays again after you fall below " ..
+            "80%, or on a new mob. Skipped while you tank. Needs a Threat window on screen.",
+        callback = function(checked)
+            threat.WarnEnabled = checked
+            manager:UpdateAll(db.Enabled ~= false)
+        end,
+    })
+    rowWarn:AddWidget(warnChk, 0.5)
+    manager:Register(warnChk, "all")
+
+    local warnDd = GUIFrame:CreateDropdown(rowWarn, "Sound", {
+        options = soundOptions,
+        value = threat.WarnSound or "None",
+        callback = function(key)
+            threat.WarnSound = key
+            PreviewSound(key)
+        end,
+        searchable = true,
+    })
+    rowWarn:AddWidget(warnDd, 0.5)
+    manager:Register(warnDd, "threatwarn")
+    cardSound:AddRow(rowWarn, Theme.rowHeight)
+
+    local rowLost = GUIFrame:CreateRow(cardSound.content, Theme.rowHeightLast)
+    local lostChk = GUIFrame:CreateCheckbox(rowLost, "Lost Aggro", {
+        value = threat.LostEnabled == true,
+        tooltip = "Plays once when you held aggro on a mob and no longer do. Only with the tank role or a " ..
+            "tank form. Needs a Threat window on screen.",
+        callback = function(checked)
+            threat.LostEnabled = checked
+            manager:UpdateAll(db.Enabled ~= false)
+        end,
+    })
+    rowLost:AddWidget(lostChk, 0.5)
+    manager:Register(lostChk, "all")
+
+    local lostDd = GUIFrame:CreateDropdown(rowLost, "Sound", {
+        options = soundOptions,
+        value = threat.LostSound or "None",
+        callback = function(key)
+            threat.LostSound = key
+            PreviewSound(key)
+        end,
+        searchable = true,
+    })
+    rowLost:AddWidget(lostDd, 0.5)
+    manager:Register(lostDd, "threatlost")
+    cardSound:AddRow(rowLost, Theme.rowHeightLast, 0)
+
+    yOffset = cardSound:GetNextOffset()
     return yOffset
 end
 
