@@ -1,5 +1,25 @@
 # [Changelog](https://github.com/Bmwascher/KitnEssentials/blob/main/CHANGELOG.md)
 
+## v4.16.37
+
+### Both clients
+
+> **WoW Forever:** support is new and lightly tested on the live Forever client: most features have been checked, but not all. Expect some bugs, and please report any you find.
+
+#### Interrupt Tracker
+
+- Fixed a freeze that left the game window white for good. Nameplate Icons
+  could cause it when a nameplate addon replaced a mob's nameplate while
+  icons were on it, as at the end of a duel or when a mob turned hostile.
+- Nameplate Icons now sit beside the game's own nameplate, each in a fixed
+  place. "Gap to Health Bar" is now "Gap to Nameplate"; if the icons sit
+  closer to or further from your nameplates than before, adjust it or the
+  X Offset.
+- A teammate's icon that would have shown blank now leaves the nameplate,
+  faded past kicks sit after the live icons, and marker icons come last.
+
+---
+
 ## v4.16.36
 
 ### WoW Forever only
