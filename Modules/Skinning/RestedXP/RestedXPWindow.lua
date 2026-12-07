@@ -498,10 +498,10 @@ end
 -- RestedXP sizes these frames from their title only when it lays them out, so a title
 -- whose width changed asks for that once, by RestedXP's own call. Both return in
 -- combat, and the repaint runs only out of it.
-function Band.Layout(frame)
+function Band.Layout(widget)
     local rxp = _G.RXP
-    if frame == Dig(rxp, "activeItemFrame") then
-        if Has(rxp, "UpdateItemFrame") then Run("WindowLayout", rxp.UpdateItemFrame, frame) end
+    if widget == Dig(rxp, "activeItemWindow") then
+        if Has(rxp, "UpdateItemFrame") then Run("WindowLayout", rxp.UpdateItemFrame) end
         return
     end
     local targeting = Dig(rxp, "targeting")
@@ -531,8 +531,7 @@ end
 -- RestedXP sizes the frame from the title's width, so the title is never stretched to
 -- the frame. A frame with no background of RestedXP's, or a title whose points read as
 -- secret, keeps its plate. Returns whether the title's width changed.
-local function SkinTitle(frame)
-    local title = frame.title
+local function SkinTitle(frame, title)
     local text = Dig(title, "text")
     if not Has(text, "GetFont") then return false end
     local home = KeepTitle(title, text)
@@ -579,7 +578,7 @@ local function RestorePlaceholders()
     end
 end
 
--- The words go back before RestedXP's own UpdateVisuals, which sizes the title from
+-- The words go back before RestedXP's own UpdateSubTheme, which sizes the title from
 -- its text.
 local function RestoreTitles()
     Band.Clear()
@@ -602,24 +601,27 @@ local function RestoreTitles()
     end
 end
 
-local function SkinFrame(frame)
+-- Each window is RestedXP's widget: its frame holds the box and the buttons, and its
+-- title sits beside the frame, not on it.
+local function SkinFrame(widget)
+    local frame = widget.frame
     SkinBox(frame)
-    local resized = frame.title and SkinTitle(frame)
+    local resized = SkinTitle(frame, widget.title)
     SkinPlaceholders(frame)
-    if resized then Band.Layout(frame) end
+    if resized then Band.Layout(widget) end
 end
 
 local function SkinFrames()
-    local frames = {}
-    local target, items = Dig(_G.RXP, "targeting", "activeTargetFrame"), Dig(_G.RXP, "activeItemFrame")
-    if target then frames[#frames + 1] = target end
-    if items then frames[#frames + 1] = items end
-    return frames
+    local widgets = {}
+    local target, items = Dig(_G.RXP, "targeting", "activeTargetWindow"), Dig(_G.RXP, "activeItemWindow")
+    if target then widgets[#widgets + 1] = target end
+    if items then widgets[#widgets + 1] = items end
+    return widgets
 end
 
-local function SkinRestore(frame)
-    if Has(frame, "UpdateVisuals") then Run("WindowSkin", frame.UpdateVisuals, frame) end
-    for _, part in ipairs({ frame, frame.title }) do
+local function SkinRestore(widget)
+    if Has(widget, "UpdateSubTheme") then Run("WindowSkin", widget.UpdateSubTheme, widget) end
+    for _, part in ipairs({ widget.frame, widget.title }) do
         local border, back = part.rxpBorder, part.rxpBackground
         if border then border:SetShown(not back or back:IsShown()) end
     end
@@ -627,13 +629,13 @@ end
 
 local Repaint
 
-local function SkinHooks(frames)
-    for _, frame in ipairs(frames) do
-        if not paintHooked[frame] and Has(frame, "UpdateVisuals") then
-            paintHooked[frame] = true
-            hooksecurefunc(frame, "UpdateVisuals", function()
+local function SkinHooks(widgets)
+    for _, widget in ipairs(widgets) do
+        if not paintHooked[widget] and Has(widget, "UpdateSubTheme") then
+            paintHooked[widget] = true
+            hooksecurefunc(widget, "UpdateSubTheme", function()
                 -- The one place RestedXP writes this title's font after building it.
-                local text = Dig(frame, "title", "text")
+                local text = Dig(widget, "title", "text")
                 if text then dressed[text] = nil end
                 if active then Repaint() end
             end)
@@ -645,20 +647,17 @@ local function SkinHooks(frames)
     local function OnTargets()
         if active then Repaint() end
     end
-    if Has(targeting, "RenderTargetFrameBackground") then
-        hooksecurefunc(targeting, "RenderTargetFrameBackground", OnTargets)
-    end
     if Has(targeting, "UpdateTargetFrame") then hooksecurefunc(targeting, "UpdateTargetFrame", OnTargets) end
 end
 
 local function PaintFrames()
-    local frames = SkinFrames()
+    local widgets = SkinFrames()
     if active then
         styled = true
         colors = Theme.WindowColors()
         ReadFont()
-        SkinHooks(frames)
-        for _, frame in ipairs(frames) do SkinFrame(frame) end
+        SkinHooks(widgets)
+        for _, widget in ipairs(widgets) do SkinFrame(widget) end
     elseif styled then
         styled = false
         RestorePlaceholders()
@@ -666,9 +665,9 @@ local function PaintFrames()
         -- and color from its current theme, so it goes last, whichever way a theme
         -- reload and this teardown are ordered.
         RestoreTitles()
-        for _, frame in ipairs(frames) do
-            SkinRestore(frame)
-            Band.Layout(frame)
+        for _, widget in ipairs(widgets) do
+            SkinRestore(widget)
+            Band.Layout(widget)
         end
     end
 end
