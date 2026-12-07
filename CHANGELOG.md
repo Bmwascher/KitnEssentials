@@ -1,5 +1,21 @@
 # [Changelog](https://github.com/Bmwascher/KitnEssentials/blob/main/CHANGELOG.md)
 
+## v4.17.1
+
+### WoW Forever only
+
+> **WoW Forever:** support is new and lightly tested on the live Forever client: most features have been checked, but not all. Expect some bugs, and please report any you find.
+
+#### RestedXP
+
+- Fixed KE's guide window and arrow text not starting with RestedXP Guides
+  v4.11.42
+- Set Up no longer turns on RestedXP's Beta Features, which RestedXP's V2
+  interface no longer needs. Undo Setup still turns it back off on
+  characters set up before
+
+---
+
 ## v4.17.0
 
 ### Both clients
