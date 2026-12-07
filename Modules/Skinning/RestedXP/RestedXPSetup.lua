@@ -258,7 +258,7 @@ end
 
 local function V2On()
     local profile = Setup.Profile()
-    return not not (profile and profile.enableBetaFeatures and profile.enableV2Interface)
+    return not not (profile and profile.enableV2Interface)
 end
 
 local function BootWrites()

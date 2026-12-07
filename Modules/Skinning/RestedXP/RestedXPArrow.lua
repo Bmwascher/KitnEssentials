@@ -231,7 +231,7 @@ local function HookWords(owner, name)
     if Has(owner, name) then hooksecurefunc(owner, name, OnWordsChanged) end
 end
 
-local function OnUpdateVisuals()
+local function OnUpdateSubTheme()
     if active then Arrow.Paint() end
 end
 
@@ -242,9 +242,9 @@ end
 local function Install(af)
     if installed then return end
     installed = true
-    hooksecurefunc(af, "UpdateVisuals", OnUpdateVisuals)
+    hooksecurefunc(af, "UpdateSubTheme", OnUpdateSubTheme)
     af:HookScript("OnSizeChanged", OnArrowSize)
-    -- RestedXP writes size 9 on every theme reload.
+    -- RestedXP writes its own font and size on every theme reload.
     hooksecurefunc(af.text, "SetFont", function(text) KeepFont(text) end)
     HookText(af)
     local rxp, v2 = _G.RXP, Dig(_G.RXP, "v2")
