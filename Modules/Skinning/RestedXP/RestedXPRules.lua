@@ -204,9 +204,9 @@ end
 ---------------------------------------------------------------------------------
 -- Setup
 ---------------------------------------------------------------------------------
--- Setup no longer turns Beta on; an Undo record saved before that still turns it off.
+-- Setup leaves Beta alone; Undo still restores it from a record that holds it.
 local SETUP_ROWS = {
-    { key = "enableBetaFeatures", label = "Beta Features", after = true, reload = true, undoOnly = true },
+    { key = "enableBetaFeatures", label = "Beta Features", reload = true, undoOnly = true },
     { key = "enableV2Interface", label = "V2 Interface", after = true, reload = true },
     { key = THEME_KEY, label = "Theme", after = Rules.THEME_NAME },
 }
