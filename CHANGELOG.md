@@ -1,5 +1,18 @@
 # [Changelog](https://github.com/Bmwascher/KitnEssentials/blob/main/CHANGELOG.md)
 
+## v4.17.2
+
+### WoW Forever only
+
+> **WoW Forever:** support is new and lightly tested on the live Forever client: most features have been checked, but not all. Expect some bugs, and please report any you find.
+
+#### RestedXP
+
+- Fixed RestedXP's Active Items and Active Targets windows losing KE's look
+  with RestedXP Guides v4.11.42
+
+---
+
 ## v4.17.1
 
 ### WoW Forever only
