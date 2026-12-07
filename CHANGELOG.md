@@ -1,52 +1,6 @@
 # [Changelog](https://github.com/Bmwascher/KitnEssentials/blob/main/CHANGELOG.md)
 
-## v4.16.40
-
-### WoW Forever only
-
-- New Waypoint Pin module under Quality of Life, off until you turn it on.
-  A marker floats over whatever you track (a quest, a map pin you drop, a
-  rare), with its distance and travel time in an info box (Ribbon, Brackets
-  or Bare), a Navigator Bar you can move in Edit Mode, and a check mark when
-  you arrive. When the target is off screen the pin slides along the screen
-  edge with an arrow toward it. It can hide the game's own marker, adds
-  `/way` when no other addon owns it, and links with TomTom and RestedXP.
-  Dungeons and raids are left to the game's marker for now.
-
----
-
-## v4.16.39
-
-### WoW Forever only
-
-- New Run Summary module under Dungeon Tools, off until you turn it on.
-  Each dungeon visit is recorded: entering prints what you are racing, a
-  first kill or new boss record prints a line, and leaving prints the run's
-  time, deaths, XP, coins and best item with [Party], [Guild] and [Details]
-  links. An optional run timer shows the clock, pace and bosses, and
-  `/kes runs` opens a window of your dungeons, runs, guild board and
-  instances used this hour. Two sharing switches, off by default, add a
-  guild board of each player's best and live pace between KitnEssentials
-  teammates.
-
----
-
-## v4.16.38
-
-### WoW Forever only
-
-- Damage Meter gains a Threat view: pick Threat from a window's right-click
-  selector or its Type dropdown, and that window lists the group's threat
-  on your target (or your friendly target's target, or the first boss),
-  showing who holds aggro and how close everyone else is to pulling it.
-  Threat Bars picks the layout, Aggro Edge or Pull Aggro Row, and Show Pets
-  lists pets; both sit on the Behavior tab. Two sounds, 80% Warning and
-  Lost Aggro, are off until you turn them on. Segment and Report leave a
-  Threat window, and it costs nothing unless one is on screen.
-
----
-
-## v4.16.37
+## v4.17.0
 
 ### Both clients
 
@@ -56,406 +10,100 @@
 
 - Fixed a freeze that left the game window white for good. Nameplate Icons
   could cause it when a nameplate addon replaced a mob's nameplate while
-  icons were on it, as at the end of a duel or when a mob turned hostile.
+  icons were on it, as at the end of a duel or when a mob turned hostile
 - Nameplate Icons now sit beside the game's own nameplate, each in a fixed
   place. "Gap to Health Bar" is now "Gap to Nameplate"; if the icons sit
   closer to or further from your nameplates than before, adjust it or the
-  X Offset.
+  X Offset
 - A teammate's icon that would have shown blank now leaves the nameplate,
-  faded past kicks sit after the live icons, and marker icons come last.
+  faded past kicks sit after the live icons, and marker icons come last
 
----
+#### Tooltips
 
-## v4.16.36
+- **NEW:** Level Colors, on by default: the level of an NPC you can attack
+  is colored by how hard it is for you, like a player's, and a skull-level
+  unit's "??" shows red. On WoW Forever the colors match the nameplate's
+- The tooltip on addon minimap icons and the close button on a chat-linked
+  item tooltip are now skinned
 
-### WoW Forever only
+#### Dark Theme
 
-- World Highlights, a new tab on the Quality of Life page, off by default:
-  it lights what you can use in the world (herbs, ore, quest objects,
-  chests, corpses with loot, quest givers and your fishing bobber) with
-  Sparkles, Ring, Beam or Brackets, chosen per object. A node your skill
-  cannot gather yet shows dimmed, and a line under it gives the skill. It
-  turns on the game's interact targeting while it runs and puts your
-  settings back when you turn it off. It stays dark in dungeons and raids,
-  and stands by while another highlight addon runs.
-
----
-
-## v4.16.35
-
-### WoW Forever only
-
-- What's Training gains a Recipes tab in the Professions window, on by
-  default while What's Training is on: it lists each recipe you have not
-  learned, with its required skill, source and cost, each marked by how
-  far it can be trusted. Recipes that may be duplicates, seasonal or not
-  in the game stay hidden until a setting shows them. A profession trainer
-  visit replaces the estimates on what it lists.
-
----
-
-## v4.16.34
-
-### Dungeon Timers
-
-- Seven boss reminders play a callout that says what to do: Lightfire on
-  you plays "Spread" and Lightbloom's Might plays "Dmg Amp" instead of
-  "Whisper"; Regurgitate under you plays "Move", and the Murder in a Row
-  and Thornspike bleeds play "Bleed", instead of the plain ping. Crunched
-  on you plays "Debuffed". A sound you picked for a reminder stays
-
----
-
-## v4.16.33
-
-### WoW Forever only
-
-- RestedXP Guides theme: the Purge and Remove confirmations from the
-  Guide Import popup now match the theme, at the popup's size, with Yes
-  in red
-
----
-
-## v4.16.32
-
-### WoW Forever only
-
-- **NEW:** What's Training, in Quality of Life, off by default. A panel
-  lists every spell your class still has to learn, what each one costs,
-  and whether your gold covers the next trainer visit. It sits beside the
-  spellbook or a trainer, or opens alone with /kes training
-- Learn from it at any trainer, where it replaces Train All while it is
-  on. At your pet's Beast Training window it plans what the training
-  points cover, and Blizzard's Train button buys
-- A level-up shows a toast and a chat line, and old ranks on your bars
-  swap only when you click
-
----
-
-## v4.16.31
-
-### WoW Forever only
-
-- RestedXP Guides theme: the Guide Import popup now matches the theme,
-  larger, with Import and Imported guides cards, a status line and the
-  KitnUI bar
-
----
-
-## v4.16.30
-
-### WoW Forever only
-
-- RestedXP Guides theme: hovering a step under NEXT STEPS shows its
-  number and its full text, with a divider above the click hint
-
----
-
-## v4.16.29
-
-### WoW Forever only
-
-- RestedXP Guides theme: a guide line that says "Click here" now opens
-  its link in a box to copy, and a line that loads the next guide loads
-  it. Shift-click still skips the step where Skipping Steps allows it
-
----
-
-## v4.16.28
-
-### WoW Forever only
-
-- **NEW:** RestedXP Guides theme, in Skinning, off by default. RestedXP
-  Guides takes KitnEssentials' look: one guide window in your accent, with
-  a top bar naming the guide, a fold button and a cog for RestedXP's menu,
-  the chapter and your progress, KitnEssentials step icons, and the
-  waypoint arrow with KitnEssentials' text
-- Hover a line's icon in a step and click it to skip just that line, as
-  RestedXP's own checkbox does; a skipped line dims and takes a small
-  check. A switch beside Lock Window turns it off
-- Tooltips show each key beside its action, and the Active Targets and
-  Active Items frames get a header band
-- Set Up This Character changes RestedXP's settings to match, after a
-  preview, and a new character is set up on its own while Set Up New
-  Characters is on. Undo Setup puts them back, and turning the theme off
-  restores everything
-
----
-
-## v4.16.27
-
-### WoW Forever only
-
-- **NEW:** Campfire, in Quality of Life, off by default. It shows your Camp
-  Benefits buff as a Round ring or a Simple bar while it lasts, or only
-  from 5 minutes left by a setting, and lights up with a Camp Nearby alert
-  when a fire is in range and the buff is low or gone
-- Click the fire to sit. While seated it counts down to the landing and
-  lists the bonuses you hold, with new ones in green as the buff lands and
-  bonuses a class buff already covers dimmed
-- A checklist shows Camp Benefits, Well Fed and Well-Rested at a fire
-- A Sleeping Bag button shows Well-Rested's time at a fire, and anywhere
-  once it has 5 minutes or less left; with Well-Rested gone it turns gray
-  under a red "Missing". With no camp and no fire near, a kit button lights
-  a fire
-- A Show In card sets rest areas, mounts and combat. Round's bonus list
-  stays on screen in combat, as read before the fight, unless turned off
-
----
-
-## v4.16.25
-
-### Both clients
-
-- Dark Theme now skins the Guild & Communities dialogs: Community
-  Settings, Invite with its Link Options view, Choose an icon, Create
-  Channel, Notification Settings and the invitation cards take the dark
-  look, with themed input boxes, checkboxes, dropdowns and buttons
-- Community icons in those dialogs show as squares with a thin border,
-  without the gold or blue ring
-
-### WoW Forever only
-
-- The guild's Preferred Play Settings dropdowns and Apply buttons take the
-  dark look
-
----
-
-## v4.16.24
-
-### WoW Forever only
-
-- Dark Theme's thin divider lines in the Progress Legacy window and the
-  character window, and the reward level boxes' borders, stay one sharp
-  pixel at any panel scale, including while the scale changes
-- The reward level boxes and the Challenges divider take a new border
-  color at once, without a reload
-- The reward level numbers stay centered when the Blizzard Fonts frame
-  skin, the Base Size or the skin font changes with the window open
-
----
-
-## v4.16.23
-
-### WoW Forever only
-
-- Dark Theme now crops the character window's resistance icons to their
-  school art, without the bronze frame and glow, with a thin border, on
-  the player and pet stat lists
-- The Progress Legacy window's side tabs show cropped, bordered icons
-  like the character window's side tabs
-
----
-
-## v4.16.22
-
-### WoW Forever only
-
-- Dark Theme now skins the Progress Legacy window's Tree page: the tree
-  cards are flat plates with square icons and an accent on the selected
-  tree, the page art and bronze frames are gone, the points bar, points
-  badge and node rank numbers sit in flat bordered boxes, and the crown
-  shield, Reset, Undo, talent nodes and arrows match the Challenges page
-  and the talent window
-
----
-
-## v4.16.21
-
-### WoW Forever only
-
-- Dark Theme now skins the talent window: talent nodes and arrows take a
-  flat color for their state (gold maxed, green available, gray locked),
-  the page art is dimmed, tree headers and the unspent talents count sit in
-  bordered boxes, and the spec tabs, Reset, Undo and Activate buttons match
-  the theme
-
----
-
-## v4.16.20
-
-### WoW Forever only
-
-- Dark Theme now skins the Progress Legacy window's Challenges and Reward
-  Track pages: flat dark page art, category rows, challenge cards and step
-  rows, a KitnEssentials checkbox for tracking, and reward cards with a
-  bordered level box
-
----
-
-## v4.16.19
-
-### WoW Forever only
-
-- Dark Theme's Reputation, Skills, PvP, Currency and Statistics tabs are
-  cleaner: bars use the KitnEssentials bar texture, the right pane no longer
-  has its own dark box, the bronze list lines and pane rows are gone, and a
-  selected row shows your accent color
-
----
-
-## v4.16.18
-
-### Both clients
-
-- Tooltips now skins the tooltip on minimap icons from addons such as
-  AtlasLoot and KitnEssentials
-
----
-
-## v4.16.17
-
-### WoW Forever only
-
-- New Swing Timer setting under Combat, off by default: a bar for each weapon
-  shows when your next melee swing or Auto Shot lands, with a countdown.
-  Hunters can add a guide for when to stand still before the shot, and you
-  can also show your target's estimated swing
-
----
-
-## v4.16.16
-
-### Both clients
-
-- Tooltips now skins the close button on the item tooltip you open from a chat link
-
----
-
-## v4.16.15
-
-### WoW Forever only
-
-- Dark Theme now skins the Prev and Next page arrows in the mailbox inbox
-
----
-
-## v4.16.14
-
-### WoW Forever only
-
-- New Rare Alert setting under QoL, off by default: in the open world, a card
-  at the top of the screen warns you when a rare is near, with its portrait,
-  name, level, health, best drop and a pin to its spawn spot, and a horn.
-  Click the card or press your key to target the rare; out of combat this
-  also marks it with a skull. Picking KitnEssentials at the RareScanner
-  conflict prompt turns off only RareScanner's rare scan
-
----
-
-## v4.16.13
-
-### WoW Forever only
-
-- World Marker Cycler is now available (Group Tools, World Markers tab):
-  place world markers at your cursor in your chosen order with one key,
-  and clear them all with another
-
----
-
-## v4.16.12
-
-### Both clients
-
+- The Guild & Communities dialogs take the dark look, with square community
+  icons
 - Raid Control's panel text is one point smaller
+- Side tab icons stay centered after a click
+
+#### Chat
+
+- Fixed the chat window sliding out of the chat panel when you level up in
+  combat
+
+---
+
+### Retail only
+
+#### Dungeon Timers
+
+- Seven boss reminders play a callout that says what to do, such as
+  "Spread", "Dmg Amp", "Move", "Bleed" or "Debuffed". A sound you picked
+  for a reminder stays
+
+---
 
 ### WoW Forever only
 
-- Raid Control is now available (Dark Theme, General tab): ready check,
-  countdowns, Everyone Assist, world markers and role counts; the
-  difficulty, group arrangement, Vantus Rune and raid buff rows are left
-  out because Forever has no use for them
+#### New modules, all off by default
 
----
+- **NEW:** Waypoint Pin (Quality of Life): a marker floats over whatever
+  you track, with its distance and travel time, a movable Navigator Bar and
+  an edge arrow when the target is off screen. Adds `/way` when no other
+  addon owns it, and links with TomTom and RestedXP
+- **NEW:** Run Summary (Dungeon Tools): records each dungeon visit with its
+  time, deaths, XP, coins and best item, keeps your boss records, and can
+  show a run timer. `/kes runs` opens your history. Guild and teammate
+  sharing are separate switches, off by default
+- **NEW:** World Highlights (Quality of Life): lights herbs, ore, quest
+  objects, chests, lootable corpses, quest givers and your fishing bobber.
+  It turns on the game's interact targeting while it runs
+- **NEW:** What's Training (Quality of Life): lists every spell you still
+  have to learn and its cost, lets you learn them at a trainer, and adds a
+  Recipes tab to the Professions window. `/kes training` opens it
+- **NEW:** RestedXP Guides theme (Skinning): the guide window, arrow, tooltips
+  and Guide Import popups in the KitnEssentials look, with one-click line
+  skipping and an undoable per-character setup
+- **NEW:** Campfire (Quality of Life): tracks your Camp Benefits buff, alerts
+  you to a nearby camp, and shows Well Fed and Well-Rested with Sleeping
+  Bag and campfire kit buttons
+- **NEW:** Swing Timer (Combat): a bar for each weapon's next swing or Auto
+  Shot, with a hunter stand-still guide and an estimate of your target's
+  swing
+- **NEW:** Rare Alert (Quality of Life): a card and horn when a rare is
+  near; click it to target the rare
+- **NEW:** Mob Scout (Quality of Life): a hostile mob's tooltip lists its
+  abilities, armor and resistances in the open world. Much of its data is
+  not checked against Forever. A manual install needs the
+  KitnEssentials_Data folder
 
-## v4.16.11
+#### Damage Meter
 
-### Both clients
+- **NEW:** Threat view: shows who holds aggro on your target and how close
+  everyone else is to pulling it, with two optional warning sounds
 
-- Fixed the chat window sliding out of the chat panel when you level up
-  in combat; every chat window now returns to the panel when combat ends
+#### Group Tools
 
----
+- Raid Control and World Marker Cycler are now available
 
-## v4.16.10
+#### Dark Theme
 
-### Both clients
-
-- New Level Colors setting in the Tooltips skin, on by default: the level
-  of an NPC you can attack is now colored by how hard it is for you, like a
-  player's, and a skull-level unit's "??" shows red; turned off, levels are
-  plain
-- On WoW Forever, tooltip level colors follow the nameplate's level bands,
-  so a tooltip and its nameplate show the same color
-
----
-
-## v4.16.9
-
-### WoW Forever only
-
-- The Character and Inspect windows' side tabs match the Professions
-  window: cropped, bordered icons that fill each tab, with the column just
-  off the window
-- The guild window's Preferred Play Settings tab is now skinned like the
-  other guild tabs
-
----
-
-## v4.16.8
-
-### Both clients
-
-- Side tab icons stay centered after a click instead of drifting left (the
-  World Map quest log tabs on retail)
-
-### WoW Forever only
-
-- The Professions window's secondary profession bars stay inside their
-  columns instead of overlapping past the window edge
-- The unlearn buttons use the KE close X, the side tabs use cropped,
-  bordered icons that fill each tab and sit just off the window, and the
-  book's profession icons lose Blizzard's gold frames
-- The AddOns window's buttons, dropdown, search box and checkbox are now
-  skinned
-
----
-
-## v4.16.7
-
-### WoW Forever only
-
-- New Mob Scout setting under QoL, off by default: in the open world, a
-  hostile mob's tooltip lists its abilities with one control word each, how
-  much of your physical damage its armor takes, and what it is immune to or
-  resists. Hold a key to read what each ability does, below or above the
-  tooltip as you choose, and a faint line marks where its lines start. It
-  shows nothing in dungeons and raids, where the game keeps a mob's identity
-  secret. Much of the table is older game data not checked against Forever, so
-  a mob can differ from its lines. A manual install copies one more folder,
-  KitnEssentials_Data, which retail never loads.
-
----
-
-## v4.16.6
-
-### WoW Forever only
-
-- The Character window's Dark Theme skin now covers the level row, swaps the
-  bronze bar beside the stats for a dim line, and uses the KE arrow on the
-  stats toggle
-- The ammo count reads over its icon instead of hiding behind it
-- The Character window shows the ranged weapon's item level below the bow
-
----
-
-## v4.16.5
-
-### WoW Forever only
-
-- Quest offers show their full text with the Quests skin on, instead of only
-  the opening letters. The skin now turns on the game's Instant Quest Text
-  setting, because the writing-in effect cannot show with its white text
+- **NEW:** Skins for the talent window and the Progress Legacy window
+  (Challenges, Reward Track and Tree)
+- Cleaner Character and Inspect windows: side tabs, level row, resistance
+  icons, list tabs, and the ranged weapon's item level
+- The Professions window's bars, icons and side tabs fit properly
+- The AddOns window, inbox page arrows and the guild's Preferred Play
+  Settings are now skinned
+- Quest offers show their full text with the Quests skin on; the skin turns
+  on the game's Instant Quest Text setting
 
 ---
 
