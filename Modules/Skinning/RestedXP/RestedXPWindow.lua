@@ -437,7 +437,11 @@ local function SkinBox(part)
     end
     if type(Dig(border, "textures")) ~= "table" then return end
     local c = colors.boxBorder
-    for _, texture in ipairs(border.textures) do texture:SetColorTexture(c[1], c[2], c[3], c[4]) end
+    for _, texture in ipairs(border.textures) do
+        texture:SetColorTexture(c[1], c[2], c[3], c[4])
+        -- RestedXP tints its border textures, and the tint would shade KE's color.
+        texture:SetVertexColor(1, 1, 1, 1)
+    end
     border:SetShown(not back or back:IsShown())
 end
 
@@ -601,8 +605,8 @@ local function RestoreTitles()
     end
 end
 
--- Each window is RestedXP's widget: its frame holds the box and the buttons, and its
--- title sits beside the frame, not on it.
+-- Each window is RestedXP's widget: its frame holds the box and the buttons, and the
+-- widget, not the frame, holds the title.
 local function SkinFrame(widget)
     local frame = widget.frame
     SkinBox(frame)
@@ -621,10 +625,6 @@ end
 
 local function SkinRestore(widget)
     if Has(widget, "UpdateSubTheme") then Run("WindowSkin", widget.UpdateSubTheme, widget) end
-    for _, part in ipairs({ widget.frame, widget.title }) do
-        local border, back = part.rxpBorder, part.rxpBackground
-        if border then border:SetShown(not back or back:IsShown()) end
-    end
 end
 
 local Repaint
