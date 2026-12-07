@@ -204,7 +204,9 @@ end
 ---------------------------------------------------------------------------------
 -- Setup
 ---------------------------------------------------------------------------------
+-- Setup no longer turns Beta on; an Undo record saved before that still turns it off.
 local SETUP_ROWS = {
+    { key = "enableBetaFeatures", label = "Beta Features", after = true, reload = true, undoOnly = true },
     { key = "enableV2Interface", label = "V2 Interface", after = true, reload = true },
     { key = THEME_KEY, label = "Theme", after = Rules.THEME_NAME },
 }
@@ -217,7 +219,7 @@ end
 function Rules.PlanSetup(profile)
     local rows = {}
     for _, def in ipairs(SETUP_ROWS) do
-        if profile[def.key] ~= def.after then AddRow(rows, def, profile[def.key], def.after) end
+        if not def.undoOnly and profile[def.key] ~= def.after then AddRow(rows, def, profile[def.key], def.after) end
     end
     return rows
 end

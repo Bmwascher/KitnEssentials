@@ -278,6 +278,16 @@ describe("restedxp rules", function()
         end
     end)
 
+    it("undoes a Beta row from a record that setup no longer writes", function()
+        local before = { enableBetaFeatures = false, enableV2Interface = false, activeTheme = "Dark" }
+        local profile = { enableBetaFeatures = true, enableV2Interface = true, activeTheme = Rules.THEME_NAME }
+        local rows = Rules.PlanUndo(before, profile)
+        assert.same({ "enableBetaFeatures", "enableV2Interface", "activeTheme" }, Rules.RowKeys(rows))
+        assert.is_true(rows.reload)
+        for _, row in ipairs(rows) do profile[row.key] = row.after end
+        assert.is_true(Rules.ClearDone(before, profile))
+    end)
+
     it("calls rows the same only with the same keys and values in order", function()
         local shown = { { key = "enableV2Interface", now = false, after = true } }
         for _, row in ipairs({
