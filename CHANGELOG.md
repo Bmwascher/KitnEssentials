@@ -8,21 +8,8 @@
 
 #### RestedXP
 
-- Fixed RestedXP's Active Items and Active Targets windows losing KE's look
-  with RestedXP Guides v4.11.42
-
----
-
-## v4.17.1
-
-### WoW Forever only
-
-> **WoW Forever:** support is new and lightly tested on the live Forever client: most features have been checked, but not all. Expect some bugs, and please report any you find.
-
-#### RestedXP
-
-- Fixed KE's guide window and arrow text not starting with RestedXP Guides
-  v4.11.42
+- Fixed the RestedXP skin with RestedXP Guides v4.11.42: KE's guide window,
+  arrow text and the Active Items and Active Targets windows work again
 - Set Up no longer turns on RestedXP's Beta Features, which RestedXP's V2
   interface no longer needs. Undo Setup still turns it back off on
   characters set up before
