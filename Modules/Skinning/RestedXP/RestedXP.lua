@@ -84,7 +84,7 @@ end
 local function WindowWanted(self)
     if not self.parts.Window then return false end
     local v2 = _G.RXP.v2
-    local v2On = Safe.Run("WindowGate", v2.IsGuideWindowEnabled, v2) and true or false
+    local v2On = Safe.Run("WindowGate", v2.IsEnabled, v2) and true or false
     local rival = KE:RestedXPRivalSettings()
     return Rules.WindowMayStart(v2On, rival ~= nil and rival.rxpWindow == true)
 end

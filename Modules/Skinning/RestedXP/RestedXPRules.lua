@@ -205,7 +205,6 @@ end
 -- Setup
 ---------------------------------------------------------------------------------
 local SETUP_ROWS = {
-    { key = "enableBetaFeatures", label = "Beta Features", after = true, reload = true },
     { key = "enableV2Interface", label = "V2 Interface", after = true, reload = true },
     { key = THEME_KEY, label = "Theme", after = Rules.THEME_NAME },
 }
@@ -509,11 +508,11 @@ function Rules.Parts(rxp)
     local importer = Dig(rxp, "guideImporter")
     return {
         Theme = Has(rxp, "RegisterTheme") and Has(rxp, "ReloadTheme") and hasProfile,
-        Arrow = Has(arrow, "UpdateVisuals") and type(Dig(arrow, "texture")) == "table"
+        Arrow = Has(arrow, "UpdateSubTheme") and type(Dig(arrow, "texture")) == "table"
             and type(Dig(arrow, "text")) == "table",
         Icons = type(Dig(rxp, "icons")) == "table",
         Setup = hasProfile and Has(settings, "GetSettingsDB"),
-        Window = Has(v2, "IsGuideWindowEnabled") and Has(v2, "BuildGuideStepsSnapshot")
+        Window = Has(v2, "IsEnabled") and Has(v2, "BuildGuideStepsSnapshot")
             and Has(rxp, "GetGuideProgress") and Has(rxp, "SetStep")
             and type(Dig(rxp, "RXPFrame", "activeSteps")) == "table",
         Importer = Has(importer, "UpdateImportUI") and Has(importer, "UpdateTheme"),

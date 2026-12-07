@@ -239,12 +239,10 @@ describe("restedxp rules", function()
         local THEME = Rules.THEME_NAME
         for _, row in ipairs({
             { profile = {},
-              keys = { "enableBetaFeatures", "enableV2Interface", "activeTheme" }, reload = true },
-            { profile = { enableBetaFeatures = true },
               keys = { "enableV2Interface", "activeTheme" }, reload = true },
-            { profile = { enableBetaFeatures = true, enableV2Interface = true },
+            { profile = { enableV2Interface = true },
               keys = { "activeTheme" }, reload = nil },
-            { profile = { enableBetaFeatures = true, enableV2Interface = true, activeTheme = THEME },
+            { profile = { enableV2Interface = true, activeTheme = THEME },
               keys = {}, reload = nil },
         }) do
             local rows = Rules.PlanSetup(row.profile)
@@ -265,13 +263,9 @@ describe("restedxp rules", function()
 
             local rows = Rules.PlanSetup(profile)
             local before = Rules.MergeBefore({}, profile, Rules.RowKeys(rows))
-            if start.enableBetaFeatures then
-                assert.is_nil(before.enableBetaFeatures)
-            else
-                assert.is_false(before.enableBetaFeatures)
-            end
             for _, row in ipairs(rows) do profile[row.key] = row.after end
             assert.equals(THEME, profile.activeTheme)
+            assert.equals(start.enableBetaFeatures, profile.enableBetaFeatures)
 
             Rules.MergeBefore(before, profile, { "activeTheme" })
             assert.equals(start.activeTheme, before.activeTheme)
@@ -279,7 +273,7 @@ describe("restedxp rules", function()
             for _, row in ipairs(Rules.PlanUndo(before, profile)) do profile[row.key] = row.after end
             assert.equals(start.activeTheme, profile.activeTheme)
             assert.is_false(profile.enableV2Interface)
-            assert.equals(start.enableBetaFeatures or false, profile.enableBetaFeatures or false)
+            assert.equals(start.enableBetaFeatures, profile.enableBetaFeatures)
             assert.is_true(Rules.ClearDone(before, profile))
         end
     end)
@@ -643,8 +637,8 @@ describe("restedxp rules", function()
                 RegisterTheme = Call, ReloadTheme = Call, SetStep = Call, GetGuideProgress = Call,
                 settings = { profile = {}, GetSettingsDB = Call },
                 icons = {},
-                arrowFrame = { texture = {}, text = {}, UpdateVisuals = Call },
-                v2 = { IsGuideWindowEnabled = Call, BuildGuideStepsSnapshot = Call },
+                arrowFrame = { texture = {}, text = {}, UpdateSubTheme = Call },
+                v2 = { IsEnabled = Call, BuildGuideStepsSnapshot = Call },
                 RXPFrame = { activeSteps = {} },
                 guideImporter = { UpdateImportUI = Call, UpdateTheme = Call },
             }
@@ -657,7 +651,7 @@ describe("restedxp rules", function()
             { name = "RegisterTheme", off = "Theme", cut = function(r) r.RegisterTheme = nil end },
             { name = "ReloadTheme", off = "Theme", cut = function(r) r.ReloadTheme = nil end },
             { name = "arrow text", off = "Arrow", cut = function(r) r.arrowFrame.text = nil end },
-            { name = "UpdateVisuals", off = "Arrow", cut = function(r) r.arrowFrame.UpdateVisuals = nil end },
+            { name = "UpdateSubTheme", off = "Arrow", cut = function(r) r.arrowFrame.UpdateSubTheme = nil end },
             { name = "icons", off = "Icons", cut = function(r) r.icons = nil end },
             { name = "profile name", off = "Setup", cut = function(r) r.settings.GetSettingsDB = nil end },
             { name = "snapshot", off = "Window", cut = function(r) r.v2.BuildGuideStepsSnapshot = nil end },
