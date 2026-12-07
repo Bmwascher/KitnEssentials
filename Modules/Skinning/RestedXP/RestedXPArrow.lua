@@ -244,7 +244,7 @@ local function Install(af)
     installed = true
     hooksecurefunc(af, "UpdateSubTheme", OnUpdateSubTheme)
     af:HookScript("OnSizeChanged", OnArrowSize)
-    -- RestedXP writes size 9 on every theme reload.
+    -- RestedXP writes its own font and size on every theme reload.
     hooksecurefunc(af.text, "SetFont", function(text) KeepFont(text) end)
     HookText(af)
     local rxp, v2 = _G.RXP, Dig(_G.RXP, "v2")
