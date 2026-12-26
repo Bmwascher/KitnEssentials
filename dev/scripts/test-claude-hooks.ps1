@@ -256,6 +256,8 @@ export const denyReason = ({ rel, branch }) => (rel === 'src/a.js' ? `local rule
 '@)
     foreach ($case in @(
             @('denies its own target', 'echo x > src/a.js', 'local rule: src/a.js on main'),
+            @('denies its own target after a pushd that fails', 'pushd gone; popd; echo x > src/a.js', 'local rule: src/a.js on main'),
+            @('denies its own target after a pushd that may be skipped', 'mkdir gone && pushd gone && popd && echo x > src/a.js', 'local rule: src/a.js on main'),
             @('allows what its rule allows', 'echo x > src/b.js', '^$'),
             @('does not hide an addon write', 'sed -i s/a/b/ src/b.js Core/Globals.lua', 'writes addon code'))) {
         $r = Invoke-Hook (Join-Path $localDir $gg) (& $sh $case[1] $wt)

@@ -219,10 +219,12 @@ function writeReason({ quoted, bare }, cwd) {
 // in. A cd that may fail (no such folder), be skipped (behind && or ||) or run
 // in a subshell (a pipe, &) leaves the shell where it was: the old folders join
 // when its && chain ends, because within the chain what follows ran only after
-// the cd did. After such a pushd or popd the directory stack is unknown.
+// the cd did. After such a pushd or popd the directory stack is unknown, and a
+// popd may then end in any folder the command has been in, or in none known.
 const workspace = Array.isArray(payload.workspacePaths) ? payload.workspacePaths[0] : null;
 let cwds = [path.resolve(!payload.cwd && isAgy && workspace ? workspace : baseDir(payload))];
 let stayed = [];
+const visited = new Set(cwds);
 const stack = [];
 const isFolder = (dir) => fs.existsSync(dir) && fs.statSync(dir).isDirectory();
 for (const [i, seg] of segments.entries()) {
@@ -236,7 +238,7 @@ for (const [i, seg] of segments.entries()) {
   const from = cwds;
   const conditional = /&&|\|/.test(segments[i - 1] ?? '') || /^[&|]$/.test(segments[i + 1] ?? '');
   if (/^\s*(popd|Pop-Location)\b/i.test(seg)) {
-    cwds = stack.pop() ?? [null];
+    cwds = stack.pop() ?? [null, ...visited];
     if (conditional) {
       stack.length = 0;
       stayed.push(...from);
@@ -255,6 +257,7 @@ for (const [i, seg] of segments.entries()) {
     } else {
       cwds = [rest === '' && !pushes ? homeDir(bash) : null];
     }
+    for (const dir of cwds) if (dir !== null) visited.add(dir);
     const certain = !conditional && cwds.every((dir) => dir === null || isFolder(dir));
     if (!certain) stayed.push(...from);
     if (pushes && certain) stack.push(from);
