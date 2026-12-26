@@ -44,10 +44,16 @@ export function native(p) {
   return isWindows ? p.replace(/\//g, '\\') : p;
 }
 
+// Bash reads ~ and a bare cd from HOME, which on Windows can differ from the
+// profile folder that PowerShell uses.
+export function homeDir(bash) {
+  return (bash && process.env.HOME) || os.homedir();
+}
+
 // The path a shell command really names: ~ is the home folder unless it is
 // quoted, and Git Bash (not PowerShell) spells C:\ as /c/.
 export function shellPath(p, { quoted, bash }) {
-  const expanded = quoted ? p : p.replace(/^~(?=[\\/]|$)/, () => os.homedir());
+  const expanded = quoted ? p : p.replace(/^~(?=[\\/]|$)/, () => homeDir(bash));
   return isWindows && bash ? expanded.replace(/^\/([a-z])(\/|$)/i, '$1:/') : expanded;
 }
 

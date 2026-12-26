@@ -180,6 +180,13 @@ try {
     Expect-Deny $gg 'cd to a quoted ~, then a relative write' (& $sh "cd '~' && echo x > a.lua" $wt)
     Expect-Allow $gg 'unquoted ~ outside any repo' (& $sh "echo x > $('~' + $outside.Substring($HOME.Length) -replace '\\', '/')/a.lua" $wt)
     Expect-Allow $gg '/c/ in PowerShell is a folder named c' (& $sh "Set-Content $bashWt/Core/Globals.lua x" $outside 'PowerShell')
+    $savedHome = $env:HOME
+    $env:HOME = $wt
+    try {
+        Expect-Deny $gg '~ in Bash follows HOME' (& $sh 'echo x > ~/Core/Globals.lua' $outside)
+        Expect-Deny $gg 'bare cd in Bash follows HOME' (& $sh 'cd; echo x > Core/Globals.lua' $outside)
+        Expect-Allow $gg '~ in PowerShell does not follow HOME' (& $sh 'Set-Content ~/Core/Globals.lua x' $outside 'PowerShell')
+    } finally { $env:HOME = $savedHome }
     # Worktree trip shapes: a cd moves the shell, git -C does not.
     Expect-Allow $gg 'cd into a feature checkout, then a relative write, cwd on main' (& $sh "cd $feature && sed -i s/a/b/ Core/Globals.lua" $wt)
     Expect-DenyText $gg 'git -C a feature checkout, then a relative write, cwd on main' (& $sh "git -C $feature status; echo x > Core/Globals.lua" $wt) @("'$wt\Core\Globals.lua'", "branch 'main'", "resolved against '$wt'")

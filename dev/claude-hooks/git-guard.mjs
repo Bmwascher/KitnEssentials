@@ -29,7 +29,7 @@
 // An optional git-guard.local.mjs beside this file adds machine-local write
 // rules. It exports `targets` (a regex source for further file names),
 // `isProtected(full)` and `denyReason({ top, rel, branch, where })`. The regex
-// may not use a group named t or q. When the file does not load or one of its
+// may not use numbered backreferences or a group named t or q. When the file does not load or one of its
 // rules throws, the rules here still run and an allowed call reports the error
 // (not in Antigravity).
 // Known limits: `git checkout <path>` without `--` is indistinguishable from a
@@ -37,15 +37,15 @@
 // whole command, quoted strings included, so a command that merely mentions a
 // denied shape (echo, grep, a script body) is denied too; put the shape in a
 // variable when it must appear. PowerShell expands a quoted ~ as well; the hook
-// reads it as a folder of that name. When git itself is not on PATH the write
+// reads it as a folder of that name. A write target or cd operand with a space
+// in it is not recognized. When git itself is not on PATH the write
 // guard denies addon-code writes rather than guessing the branch.
 // Output contract: silent exit 0 = allow; JSON permissionDecision=deny = block.
 // Antigravity sends the command as toolCall.args.CommandLine and expects {} or
 // {"decision":"deny"} instead.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { baseDir, denyOutput, finish, git, isRooted, native, nearestDir, readPayload, shellPath } from './_hook-lib.mjs';
+import { baseDir, denyOutput, finish, git, homeDir, isRooted, native, nearestDir, readPayload, shellPath } from './_hook-lib.mjs';
 
 const payload = readPayload();
 if (!payload) finish();
@@ -151,7 +151,7 @@ const localUrl = new URL('./git-guard.local.mjs', import.meta.url);
 let local = null;
 let localError = '';
 function localFailed(e) {
-  localError = `git-guard.local.mjs failed, so its rules are off: ${e.message}`;
+  localError = `git-guard.local.mjs failed, so its rules are off: ${e}`;
   return null;
 }
 try {
@@ -227,7 +227,7 @@ for (const seg of segments) {
       if (isRooted(d)) cwdUnknown = false;
       if (!cwdUnknown) cwd = path.resolve(cwd, d);
     } else if (rest === '' && !pushes) {
-      cwd = os.homedir();
+      cwd = homeDir(bash);
       cwdUnknown = false;
     } else {
       cwdUnknown = true;

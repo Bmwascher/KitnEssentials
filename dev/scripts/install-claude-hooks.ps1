@@ -40,13 +40,14 @@ $scopes = @(
        dir = Join-Path $root '.claude'; template = Join-Path $templates 'settings.template.json' }
 )
 
-# The tracked script a hook runs, or ''. Only a script in one of the two hooks
-# folders counts: a personal hook kept elsewhere may share the filename. The two
-# variables are the ones the templates have used.
+# The tracked script a hook runs, or ''. Only the two command shapes the
+# templates have used count, with a script in one of the two hooks folders: a
+# personal hook may share the filename or take a tracked script as an argument.
 $ownFolders = @($scopes | ForEach-Object { [regex]::Escape(((Join-Path $_.dir 'hooks') -replace '\\', '/')) }) -join '|'
 function Get-HookScript($hook) {
     $text = ($hook.args -join ' ').Replace('$env:CLAUDE_PROJECT_DIR', $root).Replace('$env:USERPROFILE', $HOME) -replace '\\', '/'
-    if ($text -match "(?:$ownFolders)/([\w-]+\.(?:ps1|mjs))(?![\w.-])") { return $Matches[1] }
+    $shape = '^(?:-NoProfile -NonInteractive -Command & ")?(?:{0})/([\w-]+\.(?:ps1|mjs))(?:"; exit \$LASTEXITCODE)?$' -f $ownFolders
+    if ($text -match $shape) { return $Matches[1] }
     return ''
 }
 function Get-EntryScripts($entry) {
