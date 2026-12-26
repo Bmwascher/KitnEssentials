@@ -44,11 +44,11 @@ export function native(p) {
   return isWindows ? p.replace(/\//g, '\\') : p;
 }
 
-// The shell expands these before the command sees them: ~ is the home folder,
-// and Git Bash spells C:\ as /c/.
-export function shellPath(p) {
-  const expanded = p.replace(/^~(?=[\\/]|$)/, () => os.homedir());
-  return isWindows ? expanded.replace(/^\/([a-z])(\/|$)/i, '$1:/') : expanded;
+// The path a shell command really names: ~ is the home folder unless it is
+// quoted, and Git Bash (not PowerShell) spells C:\ as /c/.
+export function shellPath(p, { quoted, bash }) {
+  const expanded = quoted ? p : p.replace(/^~(?=[\\/]|$)/, () => os.homedir());
+  return isWindows && bash ? expanded.replace(/^\/([a-z])(\/|$)/i, '$1:/') : expanded;
 }
 
 // Drive-relative and root-relative spellings count as rooted on Windows.

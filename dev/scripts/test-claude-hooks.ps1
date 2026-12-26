@@ -175,6 +175,11 @@ try {
         Expect-Deny $gg "write to $spelling" (& $sh "echo x > $spelling/Core/Globals.lua" $outside)
         Expect-Deny $gg "cd $spelling, then a relative write" (& $sh "cd $spelling && echo x > Core/Globals.lua" $outside)
     }
+    # A quoted ~ is a folder of that name, and /c/ is C:\ only to Git Bash.
+    Expect-Deny $gg 'quoted ~ names a folder in the checkout' (& $sh 'echo x > "~/a.lua"' $wt)
+    Expect-Deny $gg 'cd to a quoted ~, then a relative write' (& $sh "cd '~' && echo x > a.lua" $wt)
+    Expect-Allow $gg 'unquoted ~ outside any repo' (& $sh "echo x > $('~' + $outside.Substring($HOME.Length) -replace '\\', '/')/a.lua" $wt)
+    Expect-Allow $gg '/c/ in PowerShell is a folder named c' (& $sh "Set-Content $bashWt/Core/Globals.lua x" $outside 'PowerShell')
     # Worktree trip shapes: a cd moves the shell, git -C does not.
     Expect-Allow $gg 'cd into a feature checkout, then a relative write, cwd on main' (& $sh "cd $feature && sed -i s/a/b/ Core/Globals.lua" $wt)
     Expect-DenyText $gg 'git -C a feature checkout, then a relative write, cwd on main' (& $sh "git -C $feature status; echo x > Core/Globals.lua" $wt) @("'$wt\Core\Globals.lua'", "branch 'main'", "resolved against '$wt'")
@@ -204,11 +209,16 @@ export const denyReason = ({ rel, branch }) => (rel === 'src/a.js' ? `local rule
         $r = Invoke-Hook (Join-Path $localDir $gg) (& $sh $case[1] $wt)
         Check "$gg with a local rule file $($case[0])" ($r.out.Trim() -match $case[2]) $r.out.Trim()
     }
-    [System.IO.File]::WriteAllText((Join-Path $localDir 'git-guard.local.mjs'), "import './missing.mjs';")
-    $r = Invoke-Hook (Join-Path $localDir $gg) (& $sh 'echo x > Core/Globals.lua' $wt)
-    Check "$gg keeps its own rules beside a local rule file that does not load" ($r.out -match 'writes addon code') $r.out.Trim()
-    $r = Invoke-Hook (Join-Path $localDir $gg) (& $sh 'echo hi' $wt)
-    Check "$gg reports a local rule file that does not load" ($r.code -eq 1 -and $r.out -match 'its rules are off') "exit $($r.code) $($r.out.Trim())"
+    foreach ($case in @(
+            @('does not load', "import './missing.mjs';"),
+            @('has a clashing group name', "export const targets = '(?<t>x)\\.js';"),
+            @('throws', "export const targets = 'x\\.js'; export const denyReason = () => { throw new Error('boom'); };"))) {
+        [System.IO.File]::WriteAllText((Join-Path $localDir 'git-guard.local.mjs'), $case[1])
+        $r = Invoke-Hook (Join-Path $localDir $gg) (& $sh 'echo x > x.js; echo x > Core/Globals.lua' $wt)
+        Check "$gg keeps its own rules beside a local rule file that $($case[0])" ($r.out -match 'writes addon code') $r.out.Trim()
+        $r = Invoke-Hook (Join-Path $localDir $gg) (& $sh 'echo x > x.js' $wt)
+        Check "$gg reports a local rule file that $($case[0])" ($r.code -eq 1 -and $r.out -match 'its rules are off') "exit $($r.code) $($r.out.Trim())"
+    }
     # A git.exe in the current folder must not stand in for the real one.
     $fakeGit = Join-Path $outside 'git.exe'
     Copy-Item (Join-Path $env:SystemRoot 'System32\whoami.exe') $fakeGit

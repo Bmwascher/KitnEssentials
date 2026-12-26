@@ -40,22 +40,35 @@ $scopes = @(
        dir = Join-Path $root '.claude'; template = Join-Path $templates 'settings.template.json' }
 )
 
+# The tracked script a hook runs, or ''. Only a script in one of the two hooks
+# folders counts: a personal hook kept elsewhere may share the filename. The two
+# variables are the ones the templates have used.
+$ownFolders = @($scopes | ForEach-Object { [regex]::Escape(((Join-Path $_.dir 'hooks') -replace '\\', '/')) }) -join '|'
 function Get-HookScript($hook) {
-    if (($hook.args -join ' ') -match '([\w-]+\.(?:ps1|mjs))') { return $Matches[1] }
+    $text = ($hook.args -join ' ').Replace('$env:CLAUDE_PROJECT_DIR', $root).Replace('$env:USERPROFILE', $HOME) -replace '\\', '/'
+    if ($text -match "(?:$ownFolders)/([\w-]+\.(?:ps1|mjs))(?![\w.-])") { return $Matches[1] }
     return ''
 }
 function Get-EntryScripts($entry) {
     return @(@($entry.hooks) | ForEach-Object { Get-HookScript $_ } | Where-Object { $_ })
 }
 
+# A path as the inside of a JSON string. A backslash is a separator on Windows
+# and part of a name on macOS.
+function ConvertTo-JsonPath([string]$path) {
+    if ($IsWindows) { $path = $path -replace '\\', '/' }
+    $json = ConvertTo-Json $path
+    return $json.Substring(1, $json.Length - 2)
+}
+
 # Merge the template's entries into a settings file: add what is missing per
-# event, keyed on the script filename; drop hooks for scripts that now live
+# event, keyed on the tracked script; drop hooks for scripts that now live
 # in the other scope or were replaced (an entry bundling one with a personal
 # hook keeps the personal hook); leave everything else untouched. __HOME__ and
 # __NODE__ in a template are this machine's home folder and node program: hook
 # args are passed without a shell, so nothing else would expand them.
 function Merge-HookSettings([string]$templatePath, [string]$settingsPath, [string]$label, [string[]]$retire) {
-    $templateText = (Get-Content $templatePath -Raw).Replace('__HOME__', ($HOME -replace '\\', '/')).Replace('__NODE__', ($node -replace '\\', '/'))
+    $templateText = (Get-Content $templatePath -Raw).Replace('__HOME__', (ConvertTo-JsonPath $HOME)).Replace('__NODE__', (ConvertTo-JsonPath $node))
     $template = $templateText | ConvertFrom-Json
     if (-not (Test-Path $settingsPath)) {
         Set-Content $settingsPath $templateText -NoNewline -Encoding UTF8

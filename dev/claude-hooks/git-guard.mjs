@@ -22,20 +22,22 @@
 // .claude/ and References/, through sed -i, >, >>, tee, Set-Content, Out-File,
 // Add-Content or Tee-Object. The Edit/Write branch guard cannot see shell
 // writes. A cd/Set-Location earlier in the same command moves the directory
-// relative targets resolve against, and ~ and Git Bash /c/ paths are expanded;
-// the repo and branch of the target come from git asked at the target's
+// relative targets resolve against, and an unquoted ~ and Git Bash /c/ paths are
+// expanded; the repo and branch of the target come from git asked at the target's
 // nearest existing ancestor, so junction spellings and not-yet-created folders
 // resolve too.
 // An optional git-guard.local.mjs beside this file adds machine-local write
 // rules. It exports `targets` (a regex source for further file names),
-// `isProtected(full)` and `denyReason({ top, rel, branch, where })`. When it
-// does not load, the rules here still run and an allowed call reports the error
+// `isProtected(full)` and `denyReason({ top, rel, branch, where })`. The regex
+// may not use a group named t or q. When the file does not load or one of its
+// rules throws, the rules here still run and an allowed call reports the error
 // (not in Antigravity).
 // Known limits: `git checkout <path>` without `--` is indistinguishable from a
 // branch switch by text alone and is allowed. Matching is textual over the
 // whole command, quoted strings included, so a command that merely mentions a
 // denied shape (echo, grep, a script body) is denied too; put the shape in a
-// variable when it must appear. When git itself is not on PATH the write
+// variable when it must appear. PowerShell expands a quoted ~ as well; the hook
+// reads it as a folder of that name. When git itself is not on PATH the write
 // guard denies addon-code writes rather than guessing the branch.
 // Output contract: silent exit 0 = allow; JSON permissionDecision=deny = block.
 // Antigravity sends the command as toolCall.args.CommandLine and expects {} or
@@ -48,6 +50,7 @@ import { baseDir, denyOutput, finish, git, isRooted, native, nearestDir, readPay
 const payload = readPayload();
 if (!payload) finish();
 const isAgy = Boolean(payload.hookEventName || payload.toolCall || payload.workspacePaths);
+const bash = payload.tool_name === 'Bash';
 const cmd = isAgy ? payload.toolCall?.args?.CommandLine : payload.tool_input?.command;
 
 function allow() {
@@ -132,30 +135,43 @@ for (const seg of segments) {
   if (reason) deny(reason);
 }
 
-const localUrl = new URL('./git-guard.local.mjs', import.meta.url);
-let local = null;
-let localError = '';
-try {
-  if (fs.existsSync(localUrl)) local = await import(localUrl.href);
-} catch (e) {
-  localError = `git-guard.local.mjs did not load, so its rules are off: ${e.message}`;
-}
-
-const NAME = String.raw`[^\s"'|;&<>]+\.(lua|xml)`;
-// The local names are matched in a pass of their own, so a local target earlier
-// in a command cannot hide an addon write from the rule here.
-const WRITES = [NAME, ...(local ? [local.targets] : [])].flatMap((name) => {
-  const target = String.raw`["']?(?<t>${name})["']?(?=[\s"'|;&)]|$)`;
+function writeShapes(name) {
+  const target = String.raw`(?<q>["']?)(?<t>${name})["']?(?=[\s"'|;&)]|$)`;
   return [
     String.raw`\bsed(\.exe)?\s+(-[a-zA-Z]*i|--in-place)[^|;&]*?\s${target}`,
     String.raw`>{1,2}\s*${target}`,
     String.raw`\btee(\.exe)?\s+(-a\s+)?${target}`,
     String.raw`\b(Set-Content|Out-File|Add-Content|Tee-Object)\b[^|;&]*?(-(Literal|File)?Path\s+|\s)${target}`,
   ].map((source) => new RegExp(source, 'i'));
-});
+}
+// The local names are matched in a pass of their own, so a local target earlier
+// in a command cannot hide an addon write from the rule here.
+const WRITES = writeShapes(String.raw`[^\s"'|;&<>]+\.(lua|xml)`);
+const localUrl = new URL('./git-guard.local.mjs', import.meta.url);
+let local = null;
+let localError = '';
+function localFailed(e) {
+  localError = `git-guard.local.mjs failed, so its rules are off: ${e.message}`;
+  return null;
+}
+try {
+  if (fs.existsSync(localUrl)) {
+    local = await import(localUrl.href);
+    WRITES.push(...writeShapes(local.targets));
+  }
+} catch (e) {
+  localFailed(e);
+}
+function askLocal(rule, arg) {
+  try {
+    return local?.[rule](arg) ?? null;
+  } catch (e) {
+    return localFailed(e);
+  }
+}
 
-function writeReason(target, cwd, cwdUnknown) {
-  const t = native(shellPath(target));
+function writeReason({ t: target, q }, cwd, cwdUnknown) {
+  const t = native(shellPath(target, { quoted: q !== '', bash }));
   const isAddon = /\.(lua|xml)$/i.test(t);
   if (cwdUnknown && !isRooted(t)) {
     return isAddon
@@ -168,8 +184,8 @@ function writeReason(target, cwd, cwdUnknown) {
   // Two lines: the toplevel, then the prefix (empty at the top).
   const repo = git(at.dir, 'rev-parse', '--show-toplevel', '--show-prefix');
   if (repo.missing) {
-    return isAddon || local?.isProtected(full)
-      ? `git is not on PATH, so the branch of '${t}' cannot be checked before a shell write to protected code. Use the Edit tool, or fix PATH.`
+    return isAddon || askLocal('isProtected', full)
+      ? `git is not on PATH, so the branch of '${t}' cannot be checked before a shell write to ${isAddon ? 'addon' : 'protected'} code. Use the Edit tool, or fix PATH.`
       : null;
   }
   if (!repo.ok || !repo.lines[0]) return null;
@@ -180,7 +196,7 @@ function writeReason(target, cwd, cwdUnknown) {
   if (!isRooted(t)) {
     where += `. The relative path '${t}' resolved against '${cwd}'; git -C does not change that directory`;
   }
-  if (!isAddon) return local?.denyReason({ top: path.resolve(repo.lines[0]), rel, branch, where }) ?? null;
+  if (!isAddon) return askLocal('denyReason', { top: path.resolve(repo.lines[0]), rel, branch, where });
   if (branch.toLowerCase() !== 'main') return null;
   return `Checkout is on 'main' and this command writes addon code: ${where}. Project rule: never do feature work on main - switch to a feature branch first (git switch -c <branch>). Shell writes are guarded here because the Edit/Write branch guard cannot see them.`;
 }
@@ -204,9 +220,9 @@ for (const seg of segments) {
     const rest = move.groups.rest.trim();
     const pushes = /^(pushd|Push-Location)$/i.test(move.groups.verb);
     if (pushes) stack.push([cwd, cwdUnknown]);
-    const operand = rest.match(/^(-(Literal)?Path\s+)?["']?(?<d>[^\s"'$`]+)["']?\s*$/i)?.groups.d;
-    if (operand && operand !== '-') {
-      const d = shellPath(operand);
+    const operand = rest.match(/^(-(Literal)?Path\s+)?(?<q>["']?)(?<d>[^\s"'$`]+)["']?\s*$/i)?.groups;
+    if (operand && operand.d !== '-') {
+      const d = shellPath(operand.d, { quoted: operand.q !== '', bash });
       // An absolute change is known again whatever came before.
       if (isRooted(d)) cwdUnknown = false;
       if (!cwdUnknown) cwd = path.resolve(cwd, d);
@@ -219,7 +235,7 @@ for (const seg of segments) {
     continue;
   }
   for (const write of WRITES) {
-    const target = seg.match(write)?.groups.t;
+    const target = seg.match(write)?.groups;
     const reason = target && writeReason(target, cwd, cwdUnknown);
     if (reason) deny(reason);
   }

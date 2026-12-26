@@ -424,8 +424,8 @@ Agent config more broadly — `.claude/`, `.agents/`, `AGENTS.md`, `CLAUDE.md`,
 and `dev/docs/` — is deliberately local-only; none of it lives in git. After
 a re-clone, restore it from the local backup/export, not from this repo.
 
-Idempotent; merges missing hook entries per event (keyed on the hook script
-filename) and never overwrites existing entries or personal permissions in
+Idempotent; merges missing hook entries per event (keyed on the tracked hook
+script) and never overwrites existing entries or personal permissions in
 either settings file. Live hooks are installed copies: change the template
 under `dev/claude-hooks/` and re-run the installer.
 
@@ -453,7 +453,8 @@ its inputs changed and prints the map's path.
 
 Run `pwsh dev/scripts/test-claude-hooks.ps1` after editing any of them; it
 exercises every documented deny and allow case against a throwaway main
-worktree and fails when a live copy differs from its template.
+worktree and fails when a live copy differs from its template. The test script
+runs on Windows only.
 
 ## Multi-model review (parsec plugin)
 
