@@ -48,7 +48,7 @@ export function native(p) {
 // and Git Bash spells C:\ as /c/.
 export function shellPath(p) {
   const expanded = p.replace(/^~(?=[\\/]|$)/, () => os.homedir());
-  return isWindows ? expanded.replace(/^\/([a-z])(?=\/|$)/i, '$1:/') : expanded;
+  return isWindows ? expanded.replace(/^\/([a-z])(\/|$)/i, '$1:/') : expanded;
 }
 
 // Drive-relative and root-relative spellings count as rooted on Windows.
