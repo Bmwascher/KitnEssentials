@@ -93,7 +93,7 @@ function MS:ApplyBlackout()
         tex:SetTexture(nil)
         blackout:EnableMouse(false)
     else
-        if self._blackoutTexture then tex:SetTexture(self._blackoutTexture) end
+        if self._blackoutTexture then tex:SetTexture(self._blackoutTexture --[[@as string|number]]) end
         blackout:EnableMouse(true)
     end
 end
