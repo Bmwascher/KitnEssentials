@@ -29,7 +29,8 @@
 // An optional git-guard.local.mjs beside this file adds machine-local write
 // rules. It exports `targets` (a regex source for further file names),
 // `isProtected(full)` and `denyReason({ top, rel, branch, where })`. When it
-// does not load, the rules here still run and an allowed call reports the error.
+// does not load, the rules here still run and an allowed call reports the error
+// (not in Antigravity).
 // Known limits: `git checkout <path>` without `--` is indistinguishable from a
 // branch switch by text alone and is allowed. Matching is textual over the
 // whole command, quoted strings included, so a command that merely mentions a

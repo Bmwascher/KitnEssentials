@@ -22,6 +22,7 @@
 # because a session started before the switch still calls them. The settings
 # entries name node by its full path: an app opened from the macOS Dock can
 # miss the Homebrew folder on PATH, and a guard that cannot start blocks nothing.
+# Existing entries are left alone, so if node moves, remove them and run this again.
 
 $ErrorActionPreference = 'Stop'
 
