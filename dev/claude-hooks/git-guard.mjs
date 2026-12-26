@@ -1,0 +1,215 @@
+// PreToolUse hook (Bash|PowerShell): deny commands that destroy or sweep
+// uncommitted work, and shell writes to addon code while the checkout is on
+// main. Incidents this guard exists for: `git checkout --` and a
+// sabotage-cleanup revert each destroyed live edits despite the standing
+// memory rule, and `git add -A` swept a user's in-flight file into an
+// unrelated commit.
+// Denied git shapes (evaluated per command segment, so a safe segment cannot
+// launder an unsafe one; global options between git and the subcommand are
+// consumed first):
+//   git checkout -- <path> / git checkout <ref> -- <path> / git checkout .
+//   git checkout -f/--force/--pathspec-from-file
+//   git switch -f/--force/--discard-changes
+//   git restore <path>            (without --staged/-S: discards the worktree)
+//   git restore --worktree/-W     (discards even alongside --staged)
+//   git reset --hard / git clean (except -n/--dry-run) / git stash drop|clear
+//   git commit -a/--all           (stages every modified file: the add -A sweep)
+//   git add -A / --all / -u / --update / . / -- . / * / ** / :/ / :/* / :(top)*
+// Allowed: branch switches (git checkout <branch>), git restore --staged,
+// explicit-path staging (a root-relative :/Core/X.lua included), plain git
+// stash.
+// Denied on main only: writes to .lua/.xml inside the repo, outside dev/,
+// .claude/ and References/, through sed -i, >, >>, tee, Set-Content, Out-File,
+// Add-Content or Tee-Object. The Edit/Write branch guard cannot see shell
+// writes. A cd/Set-Location earlier in the same command moves the directory
+// relative targets resolve against, and ~ and Git Bash /c/ paths are expanded;
+// the repo and branch of the target come from git asked at the target's
+// nearest existing ancestor, so junction spellings and not-yet-created folders
+// resolve too.
+// An optional git-guard.local.mjs beside this file adds machine-local write
+// rules. It exports `targets` (a regex source for further file names),
+// `isProtected(full)` and `denyReason({ top, rel, branch, where })`.
+// Known limits: `git checkout <path>` without `--` is indistinguishable from a
+// branch switch by text alone and is allowed. Matching is textual over the
+// whole command, quoted strings included, so a command that merely mentions a
+// denied shape (echo, grep, a script body) is denied too; put the shape in a
+// variable when it must appear. When git itself is not on PATH the write
+// guard denies addon-code writes rather than guessing the branch.
+// Output contract: silent exit 0 = allow; JSON permissionDecision=deny = block.
+// Antigravity sends the command as toolCall.args.CommandLine and expects {} or
+// {"decision":"deny"} instead.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { baseDir, denyOutput, finish, git, isRooted, native, nearestDir, readPayload, shellPath } from './_hook-lib.mjs';
+
+const payload = readPayload();
+if (!payload) finish();
+const isAgy = Boolean(payload.hookEventName || payload.toolCall || payload.workspacePaths);
+const cmd = isAgy ? payload.toolCall?.args?.CommandLine : payload.tool_input?.command;
+
+function allow() {
+  finish(isAgy ? '{}' : '');
+}
+function deny(reason) {
+  finish(isAgy ? JSON.stringify({ decision: 'deny', reason }) : denyOutput(reason));
+}
+if (!cmd) allow();
+
+// `git`, then any global options: ones that take a separate value (-C, -c,
+// --git-dir, --work-tree, ...), long flags with or without =value, and the
+// short pager flags.
+const VAL = String.raw`("[^"]*"|'[^']*'|\S+)`;
+// A whole option token may itself be quoted ('--work-tree=C:/a b').
+const OPT = String.raw`(-[cC]\s+${VAL}|--(git-dir|work-tree|namespace|exec-path|super-prefix|config-env|attr-source)(=${VAL}|\s+${VAL})|--[a-z-]+(=${VAL})?|-[pP]|'-[^']*'|"-[^"]*")`;
+const GIT = String.raw`git(\.exe)?(\s+${OPT})*`;
+const gitCmd = (rest, flags = 'i') => new RegExp(GIT + rest, flags);
+
+const RE = {
+  any: gitCmd(String.raw`\s+(checkout|switch|restore|add|commit|reset|clean|stash)\b`),
+  checkoutPath: gitCmd(String.raw`\s+checkout\b[^>]*\s--(\s|$)`),
+  checkoutDot: gitCmd(String.raw`\s+checkout\s+\.(\s|$)`),
+  checkoutForce: gitCmd(String.raw`\s+checkout\b.*\s(-[a-zA-Z]*f[a-zA-Z]*|--force|--pathspec-from-file(=\S+)?)(\s|$)`, 's'),
+  switch: gitCmd(String.raw`\s+switch\b`),
+  restore: gitCmd(String.raw`\s+restore\b`),
+  reset: gitCmd(String.raw`\s+reset\b`),
+  clean: gitCmd(String.raw`\s+clean\b`),
+  stashDrop: gitCmd(String.raw`\s+stash\s+(drop|clear)\b`),
+  commit: gitCmd(String.raw`\s+commit\b`),
+  add: gitCmd(String.raw`\s+add\b`),
+  addArgs: new RegExp(String.raw`.*?${GIT}\s+add\b`, 'gis'),
+};
+
+// Flag tests are case-sensitive: `-S` (staged) and `-s` (--source) differ.
+function gitReason(seg) {
+  if (!RE.any.test(seg)) return null;
+  if (RE.checkoutPath.test(seg) || RE.checkoutDot.test(seg) || RE.checkoutForce.test(seg)) {
+    return 'git checkout with a pathspec or --force discards uncommitted work (standing rule: never git checkout unstaged changes - it has destroyed live edits before). Stash or commit first, or copy the file aside; branch switches without a pathspec are allowed.';
+  }
+  if (RE.switch.test(seg) && /\s(-[a-zA-Z]*f[a-zA-Z]*|--force|--discard-changes)(\s|$)/.test(seg)) {
+    return 'git switch -f/--discard-changes throws away uncommitted work (same standing rule as git checkout --). Stash or commit first; a plain branch switch is allowed.';
+  }
+  if (RE.restore.test(seg)) {
+    const staged = /(\s|^)(--staged|-S)\b/.test(seg);
+    const worktree = /(\s|^)(--worktree|-W)\b/.test(seg);
+    if (!staged || worktree) {
+      return 'git restore that touches the working tree discards uncommitted work (same standing rule as git checkout --). Use git restore --staged to unstage, or stash/copy before discarding.';
+    }
+  }
+  if (
+    (RE.reset.test(seg) && /\s--hard(\s|$)/.test(seg)) ||
+    (RE.clean.test(seg) && !/\s(-[a-zA-Z]*n[a-zA-Z]*|--dry-run)(\s|$)/.test(seg)) ||
+    RE.stashDrop.test(seg)
+  ) {
+    return 'This git command discards uncommitted or stashed work (standing rule: never discard without an explicit instruction). Copy the work aside first, or ask.';
+  }
+  // A cluster whose first letter takes an argument (-m, -C, -c, -F, -t, -u,
+  // -S) carries that argument attached, so an `a` inside it is not the flag.
+  if (RE.commit.test(seg) && /\s(--all|-(?![mCcFtuS])[a-zA-Z]*a[a-zA-Z]*)(\s|$)/.test(seg)) {
+    return "git commit -a stages every modified file (family AGENTS.md git rules: stage by explicit path - the index may carry someone else's in-flight edits). git add the files you mean, then commit.";
+  }
+  if (RE.add.test(seg)) {
+    for (const t of seg.replace(RE.addArgs, '').split(/\s+/)) {
+      const bare = t.replace(/^["']+|["']+$/g, '');
+      // Clustered short options count too (`-uv`, `-Av`). Dots, bodies made
+      // only of stars and slashes, and any magic pathspec (:/ or :(...)) with
+      // such a body name the whole tree.
+      if (/^(\.|\.\/[*/]*|[*/]+|:(\([^)]*\))?[*/]*|--all|--update)$/i.test(bare) || /^-[a-zA-Z]*[uA]/.test(t)) {
+        return "Blanket staging is banned (family AGENTS.md git rules: stage by explicit path - git add -A once swept a user's in-flight file into an unrelated commit). List the files you mean to stage.";
+      }
+    }
+  }
+  return null;
+}
+
+// Each chained segment is evaluated independently: `git restore --staged A &&
+// git restore B` must not let the first segment's --staged bless the second.
+const segments = String(cmd).split(/\r?\n|&&|\|\||[;|&]/);
+for (const seg of segments) {
+  const reason = gitReason(seg);
+  if (reason) deny(reason);
+}
+
+const localUrl = new URL('./git-guard.local.mjs', import.meta.url);
+const local = fs.existsSync(localUrl) ? await import(localUrl.href) : null;
+
+const NAME = String.raw`[^\s"'|;&<>]+\.(lua|xml)`;
+const TARGET = String.raw`["']?(?<t>${NAME}${local ? `|${local.targets}` : ''})["']?(?=[\s"'|;&)]|$)`;
+const WRITES = [
+  String.raw`\bsed(\.exe)?\s+(-[a-zA-Z]*i|--in-place)[^|;&]*?\s${TARGET}`,
+  String.raw`>{1,2}\s*${TARGET}`,
+  String.raw`\btee(\.exe)?\s+(-a\s+)?${TARGET}`,
+  String.raw`\b(Set-Content|Out-File|Add-Content|Tee-Object)\b[^|;&]*?(-(Literal|File)?Path\s+|\s)${TARGET}`,
+].map((source) => new RegExp(source, 'i'));
+
+function writeReason(target, cwd, cwdUnknown) {
+  const t = native(shellPath(target));
+  const isAddon = /\.(lua|xml)$/i.test(t);
+  if (cwdUnknown && !isRooted(t)) {
+    return isAddon
+      ? `An earlier directory change in this command cannot be resolved, so the branch of '${t}' cannot be checked before a shell write to addon code. Use an absolute path or the Edit tool.`
+      : null;
+  }
+  const full = path.resolve(cwd, t);
+  const at = nearestDir(full);
+  if (!at) return null;
+  // Two lines: the toplevel, then the prefix (empty at the top).
+  const repo = git(at.dir, 'rev-parse', '--show-toplevel', '--show-prefix');
+  if (repo.missing) {
+    return isAddon || local?.isProtected(full)
+      ? `git is not on PATH, so the branch of '${t}' cannot be checked before a shell write to protected code. Use the Edit tool, or fix PATH.`
+      : null;
+  }
+  if (!repo.ok || !repo.lines[0]) return null;
+  const rel = (repo.lines[1] || '') + at.tail;
+  if (isAddon && /^(dev|\.claude|References)\//i.test(rel)) return null;
+  const branch = git(at.dir, 'branch', '--show-current').lines[0];
+  let where = `'${full}' (repo path '${native(rel)}', branch '${branch}')`;
+  if (!isRooted(t)) {
+    where += `. The relative path '${t}' resolved against '${cwd}'; git -C does not change that directory`;
+  }
+  if (!isAddon) return local?.denyReason({ top: path.resolve(repo.lines[0]), rel, branch, where }) ?? null;
+  if (branch.toLowerCase() !== 'main') return null;
+  return `Checkout is on 'main' and this command writes addon code: ${where}. Project rule: never do feature work on main - switch to a feature branch first (git switch -c <branch>). Shell writes are guarded here because the Edit/Write branch guard cannot see them.`;
+}
+
+// Directory tracking across segments: cd/pushd move, popd restores, and a
+// target the hook cannot resolve (a variable, `cd -`, a missing operand)
+// marks the directory unknown, after which relative writes are denied
+// rather than resolved against the wrong place.
+const workspace = Array.isArray(payload.workspacePaths) ? payload.workspacePaths[0] : null;
+let cwd = path.resolve(!payload.cwd && isAgy && workspace ? workspace : baseDir(payload));
+let cwdUnknown = false;
+const stack = [];
+for (const seg of segments) {
+  if (/^\s*(popd|Pop-Location)\b/i.test(seg)) {
+    if (stack.length) [cwd, cwdUnknown] = stack.pop();
+    else cwdUnknown = true;
+    continue;
+  }
+  const move = seg.match(/^\s*(?<verb>cd|chdir|pushd|sl|Set-Location|Push-Location)\b(?<rest>.*)$/is);
+  if (move) {
+    const rest = move.groups.rest.trim();
+    const pushes = /^(pushd|Push-Location)$/i.test(move.groups.verb);
+    if (pushes) stack.push([cwd, cwdUnknown]);
+    const operand = rest.match(/^(-(Literal)?Path\s+)?["']?(?<d>[^\s"'$`]+)["']?\s*$/i)?.groups.d;
+    if (operand && operand !== '-') {
+      const d = shellPath(operand);
+      // An absolute change is known again whatever came before.
+      if (isRooted(d)) cwdUnknown = false;
+      if (!cwdUnknown) cwd = path.resolve(cwd, d);
+    } else if (rest === '' && !pushes) {
+      cwd = os.homedir();
+      cwdUnknown = false;
+    } else {
+      cwdUnknown = true;
+    }
+    continue;
+  }
+  for (const write of WRITES) {
+    const target = seg.match(write)?.groups.t;
+    const reason = target && writeReason(target, cwd, cwdUnknown);
+    if (reason) deny(reason);
+  }
+}
+allow();

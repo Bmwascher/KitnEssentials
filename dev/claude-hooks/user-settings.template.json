@@ -6,12 +6,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "pwsh",
+            "command": "node",
             "args": [
-              "-NoProfile",
-              "-NonInteractive",
-              "-Command",
-              "& \"$env:USERPROFILE/.claude/hooks/branch-guard.ps1\"; exit $LASTEXITCODE"
+              "__HOME__/.claude/hooks/branch-guard.mjs"
             ],
             "timeout": 10,
             "statusMessage": "branch guard"
@@ -23,12 +20,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "pwsh",
+            "command": "node",
             "args": [
-              "-NoProfile",
-              "-NonInteractive",
-              "-Command",
-              "& \"$env:USERPROFILE/.claude/hooks/git-guard.ps1\"; exit $LASTEXITCODE"
+              "__HOME__/.claude/hooks/git-guard.mjs"
             ],
             "timeout": 10,
             "statusMessage": "git guard"
@@ -42,12 +36,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "pwsh",
+            "command": "node",
             "args": [
-              "-NoProfile",
-              "-NonInteractive",
-              "-Command",
-              "& \"$env:USERPROFILE/.claude/hooks/luacheck-postedit.ps1\"; exit $LASTEXITCODE"
+              "__HOME__/.claude/hooks/luacheck-postedit.mjs"
             ],
             "timeout": 30,
             "statusMessage": "luacheck"

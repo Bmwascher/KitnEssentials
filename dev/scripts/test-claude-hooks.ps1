@@ -20,7 +20,8 @@ $skip = 0
 
 function Invoke-Hook([string]$script, [hashtable]$payload) {
     $json = $payload | ConvertTo-Json -Compress -Depth 5
-    $out = $json | pwsh -NoProfile -NonInteractive -File $script 2>&1 | Out-String
+    $out = if ($script -like '*.mjs') { $json | node $script 2>&1 | Out-String }
+        else { $json | pwsh -NoProfile -NonInteractive -File $script 2>&1 | Out-String }
     return @{ out = $out; code = $LASTEXITCODE }
 }
 
@@ -57,7 +58,7 @@ $primary = $root
 $wtList = @(git -C $root worktree list --porcelain 2>$null | Where-Object { $_ -like 'worktree *' })
 if ($LASTEXITCODE -eq 0 -and $wtList.Count) { $primary = [System.IO.Path]::GetFullPath($wtList[0].Substring(9)) }
 $liveDir = @{ user = (Join-Path $env:USERPROFILE '.claude\hooks'); project = (Join-Path $primary '.claude\hooks') }
-foreach ($n in @('branch-guard.ps1', 'git-guard.ps1', 'luacheck-postedit.ps1', 'agents-mirror-sync.ps1', 'references-check.ps1', 'lib-update-check.ps1', 'file-map-check.ps1', 'program-recovery.ps1')) {
+foreach ($n in @('branch-guard.mjs', 'git-guard.mjs', 'luacheck-postedit.mjs', '_hook-lib.mjs', 'agents-mirror-sync.ps1', 'references-check.ps1', 'lib-update-check.ps1', 'file-map-check.ps1', 'program-recovery.ps1')) {
     $scope = if ($n -in @('agents-mirror-sync.ps1', 'references-check.ps1', 'lib-update-check.ps1', 'file-map-check.ps1', 'program-recovery.ps1')) { 'project' } else { 'user' }
     $other = if ($scope -eq 'user') { 'project' } else { 'user' }
     $live = Join-Path $liveDir[$scope] $n
@@ -92,7 +93,7 @@ try {
     $fwd = $fwd.Substring(0, 1).ToLower() + $fwd.Substring(1)
 
     # --- branch-guard ---------------------------------------------------------
-    $bg = 'branch-guard.ps1'
+    $bg = 'branch-guard.mjs'
     $edit = { param($f, $cwd) @{ tool_name = 'Edit'; cwd = $cwd; tool_input = @{ file_path = $f } } }
     Expect-Deny  $bg 'absolute path'            (& $edit "$wt\Core\Globals.lua" $wt)
     Expect-Deny  $bg 'forward slashes'          (& $edit "$fwd/Modules/QoL/QoL.xml" $wt)
@@ -112,7 +113,7 @@ try {
     Expect-Allow $bg 'no file_path'             @{ tool_name = 'Edit'; cwd = $wt; tool_input = @{} }
 
     # --- git-guard ------------------------------------------------------------
-    $gg = 'git-guard.ps1'
+    $gg = 'git-guard.mjs'
     $sh = { param($c, $cwd, $tool = 'Bash') @{ tool_name = $tool; cwd = $cwd; tool_input = @{ command = $c } } }
     $deny = @(
         'git checkout -- Core/Globals.lua', 'git checkout .', 'git checkout main -- Core/Globals.lua',
@@ -167,13 +168,20 @@ try {
     # Shell writes are only denied while the target's checkout is on main.
     Expect-Allow $gg 'sed -i on a feature branch' (& $sh 'sed -i s/a/b/ Core/Globals.lua' $feature)
     Expect-Allow $gg 'absolute write into a feature checkout, cwd on main' (& $sh "sed -i s/a/b/ $feature\Core\Globals.lua" $wt)
+    # The shell expands ~ and Git Bash's /c/ spelling before the write happens.
+    $bashWt = '/' + $fwd.Substring(0, 1) + $fwd.Substring(2)
+    $homeWt = '~' + $fwd.Substring(($HOME -replace '\\', '/').Length)
+    foreach ($spelling in @($bashWt, $homeWt)) {
+        Expect-Deny $gg "write to $spelling" (& $sh "echo x > $spelling/Core/Globals.lua" $outside)
+        Expect-Deny $gg "cd $spelling, then a relative write" (& $sh "cd $spelling && echo x > Core/Globals.lua" $outside)
+    }
     # Worktree trip shapes: a cd moves the shell, git -C does not.
     Expect-Allow $gg 'cd into a feature checkout, then a relative write, cwd on main' (& $sh "cd $feature && sed -i s/a/b/ Core/Globals.lua" $wt)
     Expect-DenyText $gg 'git -C a feature checkout, then a relative write, cwd on main' (& $sh "git -C $feature status; echo x > Core/Globals.lua" $wt) @("'$wt\Core\Globals.lua'", "branch 'main'", "resolved against '$wt'")
     Expect-DenyText $gg 'absolute write names its path and branch' (& $sh "sed -i s/a/b/ $wt\Core\Globals.lua" $wt) @("'$wt\Core\Globals.lua'", "branch 'main'")
 
     # --- luacheck-postedit ----------------------------------------------------
-    $lc = 'luacheck-postedit.ps1'
+    $lc = 'luacheck-postedit.mjs'
     $probe = Join-Path $wt 'dev\_hooktest_probe.lua'
     Set-Content -Path $probe -Value 'local unused = 1' -NoNewline
     $cases = @(@("$wt\dev\_hooktest_probe.lua", $wt), @('dev/_hooktest_probe.lua', $wt), @("$link\dev\_hooktest_probe.lua", $wt))

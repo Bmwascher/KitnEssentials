@@ -431,11 +431,16 @@ under `dev/claude-hooks/` and re-run the installer.
 
 User-scope hooks (`~/.claude/hooks/`, wired in `~/.claude/settings.json` from
 `user-settings.template.json`, so every project on the machine gets them):
-`branch-guard.ps1` (PreToolUse Edit|Write, blocks .lua/.xml edits on main),
-`git-guard.ps1` (PreToolUse Bash|PowerShell, blocks git shapes that discard
+`branch-guard.mjs` (PreToolUse Edit|Write, blocks .lua/.xml edits on main),
+`git-guard.mjs` (PreToolUse Bash|PowerShell, blocks git shapes that discard
 or blanket-stage work, and shell writes to addon code on main) and
-`luacheck-postedit.ps1` (PostToolUse, lints every .lua edit). They find the
-repo from the edited path, not from the project setting.
+`luacheck-postedit.mjs` (PostToolUse, lints every .lua edit), sharing
+`_hook-lib.mjs`. They find the repo from the edited path, not from the project
+setting. They are Node scripts so the same files run on Windows and macOS; on
+macOS the wowlua-ls half of the lint hook is skipped, because its wrapper
+script is Windows-only. Write rules for one machine go in an optional
+`git-guard.local.mjs` beside the installed copy (contract: the header of
+`git-guard.mjs`); the installer never touches it.
 
 Project-scope hook (`.claude/hooks/`, from `settings.template.json`):
 `agents-mirror-sync.ps1` (PostToolUse, rebuilds the `.agents/skills` mirror

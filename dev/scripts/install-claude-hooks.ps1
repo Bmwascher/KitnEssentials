@@ -16,20 +16,26 @@
 # file-map-check and program-recovery hooks depend on this repo's scripts, so
 # they stay project scope (.claude). A moved hook's stale copy and settings
 # entry in the other scope are removed, or it would fire twice.
+#
+# The user-scope guards are Node scripts so they also run on macOS. The
+# settings entries of their .ps1 predecessors are removed; the .ps1 files stay,
+# because a session started before the switch still calls them.
 
 $ErrorActionPreference = 'Stop'
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $templates = Join-Path $root 'dev\claude-hooks'
 $scopes = @(
-    @{ label = 'user'; hooks = @('branch-guard.ps1', 'git-guard.ps1', 'luacheck-postedit.ps1')
-       dir = Join-Path $env:USERPROFILE '.claude'; template = Join-Path $templates 'user-settings.template.json' },
+    @{ label = 'user'; hooks = @('branch-guard.mjs', 'git-guard.mjs', 'luacheck-postedit.mjs', '_hook-lib.mjs')
+       replaced = @('branch-guard.ps1', 'git-guard.ps1', 'luacheck-postedit.ps1')
+       dir = Join-Path $HOME '.claude'; template = Join-Path $templates 'user-settings.template.json' },
     @{ label = 'project'; hooks = @('agents-mirror-sync.ps1', 'references-check.ps1', 'retention-check.ps1', 'lib-update-check.ps1', 'file-map-check.ps1', 'program-recovery.ps1')
+       replaced = @()
        dir = Join-Path $root '.claude'; template = Join-Path $templates 'settings.template.json' }
 )
 
 function Get-HookScript($hook) {
-    if (($hook.args -join ' ') -match '([\w-]+\.ps1)') { return $Matches[1] }
+    if (($hook.args -join ' ') -match '([\w-]+\.(?:ps1|mjs))') { return $Matches[1] }
     return ''
 }
 function Get-EntryScripts($entry) {
@@ -38,12 +44,15 @@ function Get-EntryScripts($entry) {
 
 # Merge the template's entries into a settings file: add what is missing per
 # event, keyed on the script filename; drop hooks for scripts that now live
-# in the other scope (an entry bundling one with a personal hook keeps the
-# personal hook); leave everything else untouched.
+# in the other scope or were replaced (an entry bundling one with a personal
+# hook keeps the personal hook); leave everything else untouched. __HOME__ in a
+# template is this machine's home folder: hook args are passed without a shell,
+# so nothing else would expand it.
 function Merge-HookSettings([string]$templatePath, [string]$settingsPath, [string]$label, [string[]]$retire) {
-    $template = Get-Content $templatePath -Raw | ConvertFrom-Json
+    $templateText = (Get-Content $templatePath -Raw).Replace('__HOME__', ($HOME -replace '\\', '/'))
+    $template = $templateText | ConvertFrom-Json
     if (-not (Test-Path $settingsPath)) {
-        Copy-Item $templatePath $settingsPath
+        Set-Content $settingsPath $templateText -NoNewline -Encoding UTF8
         Write-Host "[install] $label settings.json created from template"
         return
     }
@@ -83,7 +92,7 @@ function Merge-HookSettings([string]$templatePath, [string]$settingsPath, [strin
                     $script = Get-HookScript $h
                     if ($script -and $retire -contains $script) {
                         $changed = $true
-                        Write-Host "[install] $label hooks.$($eventProp.Name) hook $script removed (now in the other scope)"
+                        Write-Host "[install] $label hooks.$($eventProp.Name) hook $script removed (moved to the other scope or replaced)"
                     } else { $keptHooks += $h }
                 }
                 if ($keptHooks.Count -eq 0) { continue }
@@ -125,7 +134,7 @@ foreach ($scope in $scopes) {
 
 # 2. settings.json per scope.
 foreach ($scope in $scopes) {
-    $retire = @($scopes | Where-Object { $_.label -ne $scope.label } | ForEach-Object { $_.hooks })
+    $retire = @($scopes | Where-Object { $_.label -ne $scope.label } | ForEach-Object { $_.hooks }) + $scope.replaced
     Merge-HookSettings $scope.template (Join-Path $scope.dir 'settings.json') $scope.label $retire
 }
 
