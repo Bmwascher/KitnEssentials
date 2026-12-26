@@ -20,7 +20,8 @@ $skip = 0
 
 function Invoke-Hook([string]$script, [hashtable]$payload) {
     $json = $payload | ConvertTo-Json -Compress -Depth 5
-    $out = $json | pwsh -NoProfile -NonInteractive -File $script 2>&1 | Out-String
+    $out = if ($script -like '*.mjs') { $json | node $script 2>&1 | Out-String }
+        else { $json | pwsh -NoProfile -NonInteractive -File $script 2>&1 | Out-String }
     return @{ out = $out; code = $LASTEXITCODE }
 }
 
@@ -57,7 +58,7 @@ $primary = $root
 $wtList = @(git -C $root worktree list --porcelain 2>$null | Where-Object { $_ -like 'worktree *' })
 if ($LASTEXITCODE -eq 0 -and $wtList.Count) { $primary = [System.IO.Path]::GetFullPath($wtList[0].Substring(9)) }
 $liveDir = @{ user = (Join-Path $env:USERPROFILE '.claude\hooks'); project = (Join-Path $primary '.claude\hooks') }
-foreach ($n in @('branch-guard.ps1', 'git-guard.ps1', 'luacheck-postedit.ps1', 'agents-mirror-sync.ps1', 'references-check.ps1', 'lib-update-check.ps1', 'file-map-check.ps1', 'program-recovery.ps1')) {
+foreach ($n in @('branch-guard.mjs', 'git-guard.mjs', 'luacheck-postedit.mjs', '_hook-lib.mjs', 'agents-mirror-sync.ps1', 'references-check.ps1', 'lib-update-check.ps1', 'file-map-check.ps1', 'program-recovery.ps1')) {
     $scope = if ($n -in @('agents-mirror-sync.ps1', 'references-check.ps1', 'lib-update-check.ps1', 'file-map-check.ps1', 'program-recovery.ps1')) { 'project' } else { 'user' }
     $other = if ($scope -eq 'user') { 'project' } else { 'user' }
     $live = Join-Path $liveDir[$scope] $n
@@ -72,6 +73,7 @@ foreach ($n in @('branch-guard.ps1', 'git-guard.ps1', 'luacheck-postedit.ps1', '
 Check 'agents mirror in sync' ($LASTEXITCODE -eq 0) 'run pwsh dev/scripts/sync-agents-mirror.ps1'
 
 $tag = [System.IO.Path]::GetRandomFileName().Replace('.', '')
+if ($env:TEMP -match '\s') { throw 'TEMP holds a space, and many cases need unquoted paths: set TEMP to another folder first' }
 $wt = Join-Path $env:TEMP "ke-hooktest-$tag"
 $link = "$wt-link"
 $feature = "$wt-feature"
@@ -92,7 +94,7 @@ try {
     $fwd = $fwd.Substring(0, 1).ToLower() + $fwd.Substring(1)
 
     # --- branch-guard ---------------------------------------------------------
-    $bg = 'branch-guard.ps1'
+    $bg = 'branch-guard.mjs'
     $edit = { param($f, $cwd) @{ tool_name = 'Edit'; cwd = $cwd; tool_input = @{ file_path = $f } } }
     Expect-Deny  $bg 'absolute path'            (& $edit "$wt\Core\Globals.lua" $wt)
     Expect-Deny  $bg 'forward slashes'          (& $edit "$fwd/Modules/QoL/QoL.xml" $wt)
@@ -112,7 +114,7 @@ try {
     Expect-Allow $bg 'no file_path'             @{ tool_name = 'Edit'; cwd = $wt; tool_input = @{} }
 
     # --- git-guard ------------------------------------------------------------
-    $gg = 'git-guard.ps1'
+    $gg = 'git-guard.mjs'
     $sh = { param($c, $cwd, $tool = 'Bash') @{ tool_name = $tool; cwd = $cwd; tool_input = @{ command = $c } } }
     $deny = @(
         'git checkout -- Core/Globals.lua', 'git checkout .', 'git checkout main -- Core/Globals.lua',
@@ -167,13 +169,127 @@ try {
     # Shell writes are only denied while the target's checkout is on main.
     Expect-Allow $gg 'sed -i on a feature branch' (& $sh 'sed -i s/a/b/ Core/Globals.lua' $feature)
     Expect-Allow $gg 'absolute write into a feature checkout, cwd on main' (& $sh "sed -i s/a/b/ $feature\Core\Globals.lua" $wt)
+    # The shell expands ~ and Git Bash's /c/ spelling before the write happens.
+    # Bash reads ~ from HOME, so these cases set it rather than trust the caller's.
+    $bashWt = '/' + $fwd.Substring(0, 1) + $fwd.Substring(2)
+    $savedHome = $env:HOME
+    $env:HOME = Split-Path $wt
+    try {
+        foreach ($spelling in @($bashWt, "~/$(Split-Path $wt -Leaf)")) {
+            Expect-Deny $gg "write to $spelling" (& $sh "echo x > $spelling/Core/Globals.lua" $outside)
+            Expect-Deny $gg "cd $spelling, then a relative write" (& $sh "cd $spelling && echo x > Core/Globals.lua" $outside)
+        }
+        Expect-Allow $gg 'unquoted ~ outside any repo' (& $sh "echo x > ~/$(Split-Path $outside -Leaf)/a.lua" $wt)
+        Expect-Deny $gg 'a backslash after ~ escapes in Bash' (& $sh 'echo x > ~\a.lua' $wt)
+        # A cd to a missing folder fails and leaves the shell in the checkout.
+        $gone = "~/$(Split-Path $wt -Leaf)-gone"
+        Expect-Deny $gg 'failed cd ; relative write' (& $sh "cd $gone; echo x > Core/Globals.lua" $wt)
+        Expect-Deny $gg 'failed cd || relative write' (& $sh "cd $gone || echo x > Core/Globals.lua" $wt)
+        Expect-Deny $gg 'failed cd && a command ; relative write' (& $sh "cd $gone && ls; echo x > Core/Globals.lua" $wt)
+        Expect-Allow $gg 'mkdir && cd && relative write' (& $sh "mkdir $gone && cd $gone && echo x > a.lua" $wt)
+    } finally { $env:HOME = $savedHome }
+    # The directory a later write runs in, when a change may fail, be skipped or
+    # be undone. ~ is the checkout's parent, $feature a second checkout.
+    $env:HOME = Split-Path $wt
+    try {
+        $home_ = "~/$(Split-Path $outside -Leaf)"
+        $aFile = "$home_/a-file"
+        Set-Content (Join-Path $outside 'a-file') 'x'
+        foreach ($c in @(
+                "cd $aFile; echo x > Core/Globals.lua",
+                "cd ~/$(Split-Path $wt -Leaf) || cd ~/$(Split-Path $feature -Leaf); echo x > Core/Globals.lua",
+                "false && cd $home_; echo x > Core/Globals.lua",
+                "cd $home_ | cat; echo x > Core/Globals.lua",
+                "cd $home_ & echo x > Core/Globals.lua",
+                "pushd $home_; pushd gone; popd; echo x > Core/Globals.lua",
+                "cd ~/$(Split-Path $wt -Leaf) || cd ~/$(Split-Path $feature -Leaf) && echo x > Core/Globals.lua",
+                "cd $home_ | cat && echo x > Core/Globals.lua",
+                "cd $home_ | echo x > Core/Globals.lua",
+                "false &&`ncd $home_`necho x > Core/Globals.lua",
+                "cd $home_ && ls & echo x > Core/Globals.lua")) {
+            Expect-Deny $gg $c (& $sh $c $wt)
+        }
+        foreach ($c in @(
+                "mkdir -p $home_-new && cd $home_-new && printf x | tee a.lua",
+                "cd $home_; echo x > a.lua", "cd $home_`necho x > a.lua", "cd $home_ && ls; echo x > a.lua",
+                "mkdir -p $home_-new &&`ncd $home_-new &&`necho x > a.lua",
+                "pushd $home_; echo x > a.lua; popd")) {
+            Expect-Allow $gg $c (& $sh $c $wt)
+        }
+    } finally { $env:HOME = $savedHome }
+    foreach ($c in @(
+            'echo x > "dev/a b.lua" 2> Core/Globals.lua', 'echo x > dev/a.lua 2> Core/Globals.lua',
+            'sed -i s/a/b/ "dev/a b.lua" Core/Globals.lua', 'tee dev/a.lua Core/Globals.lua')) {
+        Expect-Deny $gg "exempt target first: $c" (& $sh $c $wt)
+    }
+    Expect-Allow $gg 'two exempt targets' (& $sh 'sed -i s/a/b/ dev/a.lua dev/b.lua' $wt)
+    foreach ($to in @("$bashWt/Core/Globals.lua", "$bashWt/New Folder/a.lua", "$fwd/New Folder/a.lua", 'New Folder/a.lua')) {
+        Expect-Deny $gg "quoted write to $to" (& $sh "echo x > `"$to`"" $wt)
+    }
+    Expect-Deny $gg 'sed -i on a quoted path with a space' (& $sh "sed -i 's/a b/c/' 'New Folder/a.lua'" $wt)
+    Expect-Allow $gg 'quoted path with a space under dev/' (& $sh 'echo x > "dev/New Folder/a.lua"' $wt)
+    # A quoted ~ is a folder of that name, and /c/ is C:\ only to Git Bash.
+    Expect-Deny $gg 'quoted ~ names a folder in the checkout' (& $sh 'echo x > "~/a.lua"' $wt)
+    Expect-Deny $gg 'cd to a quoted ~, then a relative write' (& $sh "cd '~' && echo x > a.lua" $wt)
+    Expect-Allow $gg '/c/ in PowerShell is a folder named c' (& $sh "Set-Content $bashWt/Core/Globals.lua x" $outside 'PowerShell')
+    $env:HOME = $wt
+    try {
+        Expect-Deny $gg '~ in Bash follows HOME' (& $sh 'echo x > ~/Core/Globals.lua' $outside)
+        Expect-Deny $gg 'bare cd in Bash follows HOME' (& $sh 'cd; echo x > Core/Globals.lua' $outside)
+        Expect-Allow $gg '~ in PowerShell does not follow HOME' (& $sh 'Set-Content ~/Core/Globals.lua x' $outside 'PowerShell')
+    } finally { $env:HOME = $savedHome }
     # Worktree trip shapes: a cd moves the shell, git -C does not.
     Expect-Allow $gg 'cd into a feature checkout, then a relative write, cwd on main' (& $sh "cd $feature && sed -i s/a/b/ Core/Globals.lua" $wt)
     Expect-DenyText $gg 'git -C a feature checkout, then a relative write, cwd on main' (& $sh "git -C $feature status; echo x > Core/Globals.lua" $wt) @("'$wt\Core\Globals.lua'", "branch 'main'", "resolved against '$wt'")
     Expect-DenyText $gg 'absolute write names its path and branch' (& $sh "sed -i s/a/b/ $wt\Core\Globals.lua" $wt) @("'$wt\Core\Globals.lua'", "branch 'main'")
 
+    # Antigravity sends another payload and reads another answer.
+    $agy = { param($c) @{ toolCall = @{ name = 'run_command'; args = @{ CommandLine = $c } }; workspacePaths = @($wt) } }
+    $r = Invoke-Hook (Join-Path $templates $gg) (& $agy 'git add -A')
+    Check "$gg denies in Antigravity's shape" ($r.out -match '^\{"decision":"deny","reason":"Blanket staging') $r.out.Trim()
+    $r = Invoke-Hook (Join-Path $templates $gg) (& $agy 'echo x > Core/Globals.lua')
+    Check "$gg resolves an Antigravity write against the workspace" ($r.out -match '"decision":"deny"') $r.out.Trim()
+    $r = Invoke-Hook (Join-Path $templates $gg) (& $agy 'git status')
+    Check "$gg allows in Antigravity's shape" ($r.out.Trim() -eq '{}') $r.out.Trim()
+    # A machine-local rule file adds rules and never weakens the tracked ones.
+    $localDir = Join-Path $outside 'hooks'
+    New-Item -ItemType Directory -Path $localDir | Out-Null
+    foreach ($n in @($gg, '_hook-lib.mjs')) { Copy-Item (Join-Path $templates $n) $localDir }
+    [System.IO.File]::WriteAllText((Join-Path $localDir 'git-guard.local.mjs'), @'
+export const targets = String.raw`[^\s"'|;&<>]+\.js`;
+export const isProtected = () => false;
+export const denyReason = ({ rel, branch }) => (rel === 'src/a.js' ? `local rule: ${rel} on ${branch}` : null);
+'@)
+    foreach ($case in @(
+            @('denies its own target', 'echo x > src/a.js', 'local rule: src/a.js on main'),
+            @('denies its own target after a pushd that fails', 'pushd gone; popd; echo x > src/a.js', 'local rule: src/a.js on main'),
+            @('denies its own target after a pushd that may be skipped', 'mkdir gone && pushd gone && popd && echo x > src/a.js', 'local rule: src/a.js on main'),
+            @('allows what its rule allows', 'echo x > src/b.js', '^$'),
+            @('does not hide an addon write', 'sed -i s/a/b/ src/b.js Core/Globals.lua', 'writes addon code'))) {
+        $r = Invoke-Hook (Join-Path $localDir $gg) (& $sh $case[1] $wt)
+        Check "$gg with a local rule file $($case[0])" ($r.out.Trim() -match $case[2]) $r.out.Trim()
+    }
+    foreach ($case in @(
+            @('does not load', "import './missing.mjs';"),
+            @('has a clashing group name', "export const targets = '(?<bare>x)\\.js';"),
+            @('throws', "export const targets = 'x\\.js'; export const denyReason = () => { throw new Error('boom'); };"))) {
+        [System.IO.File]::WriteAllText((Join-Path $localDir 'git-guard.local.mjs'), $case[1])
+        $r = Invoke-Hook (Join-Path $localDir $gg) (& $sh 'echo x > x.js; echo x > Core/Globals.lua' $wt)
+        Check "$gg keeps its own rules beside a local rule file that $($case[0])" ($r.out -match 'writes addon code') $r.out.Trim()
+        $r = Invoke-Hook (Join-Path $localDir $gg) (& $sh 'echo x > x.js' $wt)
+        Check "$gg reports a local rule file that $($case[0])" ($r.code -eq 1 -and $r.out -match 'its rules are off') "exit $($r.code) $($r.out.Trim())"
+    }
+    # A git.exe in the current folder must not stand in for the real one.
+    $fakeGit = Join-Path $outside 'git.exe'
+    Copy-Item (Join-Path $env:SystemRoot 'System32\whoami.exe') $fakeGit
+    $savedFlag = $env:NoDefaultCurrentDirectoryInExePath
+    $env:NoDefaultCurrentDirectoryInExePath = $null
+    Push-Location $outside
+    try { Expect-Deny $gg 'git.exe planted in the current folder' (& $sh "echo x > $wt\Core\Globals.lua" $outside) }
+    finally { Pop-Location; $env:NoDefaultCurrentDirectoryInExePath = $savedFlag; Remove-Item $fakeGit }
+
     # --- luacheck-postedit ----------------------------------------------------
-    $lc = 'luacheck-postedit.ps1'
+    $lc = 'luacheck-postedit.mjs'
     $probe = Join-Path $wt 'dev\_hooktest_probe.lua'
     Set-Content -Path $probe -Value 'local unused = 1' -NoNewline
     $cases = @(@("$wt\dev\_hooktest_probe.lua", $wt), @('dev/_hooktest_probe.lua', $wt), @("$link\dev\_hooktest_probe.lua", $wt))

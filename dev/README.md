@@ -424,18 +424,24 @@ Agent config more broadly — `.claude/`, `.agents/`, `AGENTS.md`, `CLAUDE.md`,
 and `dev/docs/` — is deliberately local-only; none of it lives in git. After
 a re-clone, restore it from the local backup/export, not from this repo.
 
-Idempotent; merges missing hook entries per event (keyed on the hook script
-filename) and never overwrites existing entries or personal permissions in
+Idempotent; merges missing hook entries per event (keyed on the tracked hook
+script) and never overwrites existing entries or personal permissions in
 either settings file. Live hooks are installed copies: change the template
 under `dev/claude-hooks/` and re-run the installer.
 
 User-scope hooks (`~/.claude/hooks/`, wired in `~/.claude/settings.json` from
 `user-settings.template.json`, so every project on the machine gets them):
-`branch-guard.ps1` (PreToolUse Edit|Write, blocks .lua/.xml edits on main),
-`git-guard.ps1` (PreToolUse Bash|PowerShell, blocks git shapes that discard
+`branch-guard.mjs` (PreToolUse Edit|Write, blocks .lua/.xml edits on main),
+`git-guard.mjs` (PreToolUse Bash|PowerShell, blocks git shapes that discard
 or blanket-stage work, and shell writes to addon code on main) and
-`luacheck-postedit.ps1` (PostToolUse, lints every .lua edit). They find the
-repo from the edited path, not from the project setting.
+`luacheck-postedit.mjs` (PostToolUse, lints every .lua edit), sharing
+`_hook-lib.mjs`. They find the repo from the edited path, not from the project
+setting. They are Node scripts so the same files run on Windows and macOS;
+Node.js must be installed first (the installer stops without it). On macOS the
+wowlua-ls half of the lint hook is skipped, because its wrapper script is
+Windows-only. Write rules for one machine go in an optional
+`git-guard.local.mjs` beside the installed copy (contract: the header of
+`git-guard.mjs`); the installer never touches it.
 
 Project-scope hook (`.claude/hooks/`, from `settings.template.json`):
 `agents-mirror-sync.ps1` (PostToolUse, rebuilds the `.agents/skills` mirror
@@ -447,7 +453,8 @@ its inputs changed and prints the map's path.
 
 Run `pwsh dev/scripts/test-claude-hooks.ps1` after editing any of them; it
 exercises every documented deny and allow case against a throwaway main
-worktree and fails when a live copy differs from its template.
+worktree and fails when a live copy differs from its template. The test script
+runs on Windows only.
 
 ## Multi-model review (parsec plugin)
 
