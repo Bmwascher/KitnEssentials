@@ -73,6 +73,7 @@ foreach ($n in @('branch-guard.mjs', 'git-guard.mjs', 'luacheck-postedit.mjs', '
 Check 'agents mirror in sync' ($LASTEXITCODE -eq 0) 'run pwsh dev/scripts/sync-agents-mirror.ps1'
 
 $tag = [System.IO.Path]::GetRandomFileName().Replace('.', '')
+if ($env:TEMP -match '\s') { throw 'TEMP holds a space, and many cases need unquoted paths: set TEMP to another folder first' }
 $wt = Join-Path $env:TEMP "ke-hooktest-$tag"
 $link = "$wt-link"
 $feature = "$wt-feature"
@@ -187,6 +188,35 @@ try {
         Expect-Deny $gg 'failed cd && a command ; relative write' (& $sh "cd $gone && ls; echo x > Core/Globals.lua" $wt)
         Expect-Allow $gg 'mkdir && cd && relative write' (& $sh "mkdir $gone && cd $gone && echo x > a.lua" $wt)
     } finally { $env:HOME = $savedHome }
+    # The directory a later write runs in, when a change may fail, be skipped or
+    # be undone. ~ is the checkout's parent, $feature a second checkout.
+    $env:HOME = Split-Path $wt
+    try {
+        $home_ = "~/$(Split-Path $outside -Leaf)"
+        $aFile = "$home_/a-file"
+        Set-Content (Join-Path $outside 'a-file') 'x'
+        foreach ($c in @(
+                "cd $aFile; echo x > Core/Globals.lua",
+                "cd ~/$(Split-Path $wt -Leaf) || cd ~/$(Split-Path $feature -Leaf); echo x > Core/Globals.lua",
+                "false && cd $home_; echo x > Core/Globals.lua",
+                "cd $home_ | cat; echo x > Core/Globals.lua",
+                "cd $home_ & echo x > Core/Globals.lua",
+                "pushd $home_; pushd gone; popd; echo x > Core/Globals.lua")) {
+            Expect-Deny $gg $c (& $sh $c $wt)
+        }
+        foreach ($c in @(
+                "mkdir -p $home_-new && cd $home_-new && printf x | tee a.lua",
+                "cd $home_; echo x > a.lua", "cd $home_`necho x > a.lua", "cd $home_ && ls; echo x > a.lua",
+                "pushd $home_; echo x > a.lua; popd")) {
+            Expect-Allow $gg $c (& $sh $c $wt)
+        }
+    } finally { $env:HOME = $savedHome }
+    foreach ($c in @(
+            'echo x > "dev/a b.lua" 2> Core/Globals.lua', 'echo x > dev/a.lua 2> Core/Globals.lua',
+            'sed -i s/a/b/ "dev/a b.lua" Core/Globals.lua', 'tee dev/a.lua Core/Globals.lua')) {
+        Expect-Deny $gg "exempt target first: $c" (& $sh $c $wt)
+    }
+    Expect-Allow $gg 'two exempt targets' (& $sh 'sed -i s/a/b/ dev/a.lua dev/b.lua' $wt)
     foreach ($to in @("$bashWt/Core/Globals.lua", "$bashWt/New Folder/a.lua", "$fwd/New Folder/a.lua", 'New Folder/a.lua')) {
         Expect-Deny $gg "quoted write to $to" (& $sh "echo x > `"$to`"" $wt)
     }

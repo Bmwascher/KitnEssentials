@@ -22,25 +22,25 @@
 // .claude/ and References/, through sed -i, >, >>, tee, Set-Content, Out-File,
 // Add-Content or Tee-Object. The Edit/Write branch guard cannot see shell
 // writes. A cd/Set-Location earlier in the same command moves the directory
-// relative targets resolve against (when the new folder does not exist, the old
-// one is checked too), and an unquoted ~ and Git Bash /c/ paths are
-// expanded; the repo and branch of the target come from git asked at the target's
-// nearest existing ancestor, so junction spellings and not-yet-created folders
-// resolve too.
+// relative targets resolve against (when it may fail or be skipped, both folders
+// are checked), and an unquoted ~ and Git Bash /c/ paths are expanded; the repo
+// and branch of the target come from git asked at the target's nearest existing
+// ancestor, so junction spellings and not-yet-created folders resolve too.
 // An optional git-guard.local.mjs beside this file adds machine-local write
 // rules. It exports `targets` (a regex source for further file names),
 // `isProtected(full)` and `denyReason({ top, rel, branch, where })`. The regex
-// may not use numbered backreferences or a group named q, quoted or bare. When the file does not load or one of its
-// rules throws, the rules here still run and an allowed call reports the error
-// (not in Antigravity).
+// may not use numbered backreferences or a group named q, quoted or bare. When
+// the file does not load or one of its rules throws, the rules here still run
+// and an allowed call reports the error (not in Antigravity).
 // Known limits: `git checkout <path>` without `--` is indistinguishable from a
 // branch switch by text alone and is allowed. Matching is textual over the
 // whole command, quoted strings included, so a command that merely mentions a
 // denied shape (echo, grep, a script body) is denied too; put the shape in a
 // variable when it must appear. PowerShell expands a quoted ~ as well; the hook
-// reads it as a folder of that name. A write target with a space in
-// it is recognized only in quotes; a cd operand with one counts as unresolved. When git itself is not on PATH the write
-// guard denies addon-code writes rather than guessing the branch.
+// reads it as a folder of that name. A write target with a space in it is
+// recognized only in quotes, and one that holds ; | & < or > not at all; a cd
+// operand with a space counts as unresolved. When git itself is not on PATH the
+// write guard denies addon-code writes rather than guessing the branch.
 // Output contract: silent exit 0 = allow; JSON permissionDecision=deny = block.
 // Antigravity sends the command as toolCall.args.CommandLine and expects {} or
 // {"decision":"deny"} instead.
@@ -130,21 +130,29 @@ function gitReason(seg) {
 
 // Each chained segment is evaluated independently: `git restore --staged A &&
 // git restore B` must not let the first segment's --staged bless the second.
-// The elements at odd positions are the separators.
-const segments = String(cmd).split(/(\r?\n|&&|\|\||[;|&])/);
+// The elements at odd positions are the separators; the & of 2>&1 is not one.
+const segments = String(cmd).split(/(\r?\n|&&|\|\||[;|]|(?<!>)&(?!>))/);
 for (const seg of segments) {
   const reason = gitReason(seg);
   if (reason) deny(reason);
 }
 
+// Every target of a command is judged: an exempt one must not hide the next.
+// `after` is what must come before the targets in the segment.
 function writeShapes(name) {
   const target = String.raw`(?:(?<q>["'])(?<quoted>(?:[^"'|;&<>]*\s)?(?:${name}))\k<q>|["']?(?<bare>${name})["']?)(?=[\s"'|;&)]|$)`;
+  const each = (source) => new RegExp(source, 'gi');
   return [
-    String.raw`\bsed(\.exe)?\s+(-[a-zA-Z]*i|--in-place)[^|;&]*?\s${target}`,
-    String.raw`>{1,2}\s*${target}`,
-    String.raw`\btee(\.exe)?\s+(-a\s+)?${target}`,
-    String.raw`\b(Set-Content|Out-File|Add-Content|Tee-Object)\b[^|;&]*?(-(Literal|File)?Path\s+|\s)${target}`,
-  ].map((source) => new RegExp(source, 'i'));
+    { after: /\bsed(\.exe)?\s+(-[a-zA-Z]*i|--in-place)/i, target: each(String.raw`\s${target}`) },
+    { after: /\btee(\.exe)?(?=\s)/i, target: each(String.raw`\s${target}`) },
+    { target: each(String.raw`>{1,2}\s*${target}`) },
+    { target: each(String.raw`\b(Set-Content|Out-File|Add-Content|Tee-Object)\b[^|;&]*?(-(Literal|File)?Path\s+|\s)${target}`) },
+  ];
+}
+function targetsOf(seg, { after, target }) {
+  const found = after?.exec(seg);
+  if (after && !found) return [];
+  return [...seg.slice(found ? found.index + found[0].length : 0).matchAll(target)].map((m) => m.groups);
 }
 // The local names are matched in a pass of their own, so a local target earlier
 // in a command cannot hide an addon write from the rule here.
@@ -207,48 +215,58 @@ function writeReason({ quoted, bare }, cwd) {
 // Directory tracking across segments: cd/pushd move, popd restores, and a
 // target the hook cannot resolve (a variable, `cd -`, a missing operand) makes
 // the directory null, after which relative writes are denied rather than
-// resolved against the wrong place. A cd to a missing folder fails and leaves
-// the shell where it was, so `cwds` holds every folder it may be in; the old
-// one joins at the next separator other than &&, which would skip the write.
+// resolved against the wrong place. `cwds` holds every folder the shell may be
+// in. A cd that may fail (no such folder), be skipped (behind && or ||) or run
+// in a subshell (a pipe, &) leaves the shell where it was: the old folders join
+// when its && chain ends, because within the chain what follows ran only after
+// the cd did. After such a pushd or popd the directory stack is unknown.
 const workspace = Array.isArray(payload.workspacePaths) ? payload.workspacePaths[0] : null;
 let cwds = [path.resolve(!payload.cwd && isAgy && workspace ? workspace : baseDir(payload))];
-let failed = [];
+let stayed = [];
 const stack = [];
+const isFolder = (dir) => fs.existsSync(dir) && fs.statSync(dir).isDirectory();
 for (const [i, seg] of segments.entries()) {
   if (i % 2) {
-    if (seg !== '&&') {
-      cwds = [...new Set([...cwds, ...failed])];
-      failed = [];
+    if (seg !== '&&' && seg !== '|') {
+      cwds = [...new Set([...cwds, ...stayed])];
+      stayed = [];
     }
     continue;
   }
+  const from = cwds;
+  const conditional = /&&|\|/.test(segments[i - 1] ?? '') || /^[&|]$/.test(segments[i + 1] ?? '');
   if (/^\s*(popd|Pop-Location)\b/i.test(seg)) {
     cwds = stack.pop() ?? [null];
+    if (conditional) {
+      stack.length = 0;
+      stayed.push(...from);
+    }
     continue;
   }
   const move = seg.match(/^\s*(?<verb>cd|chdir|pushd|sl|Set-Location|Push-Location)\b(?<rest>.*)$/is);
   if (move) {
     const rest = move.groups.rest.trim();
     const pushes = /^(pushd|Push-Location)$/i.test(move.groups.verb);
-    if (pushes) stack.push(cwds);
     const operand = rest.match(/^(-(Literal)?Path\s+)?(?<q>["']?)(?<d>[^\s"'$`]+)["']?\s*$/i)?.groups;
     if (operand && operand.d !== '-') {
       const d = shellPath(operand.d, { quoted: operand.q !== '', bash });
-      const from = cwds;
       // An absolute change is known again whatever came before.
       cwds = from.map((dir) => (dir === null && !isRooted(d) ? null : path.resolve(dir ?? '', d)));
-      failed.push(...from.filter((_, n) => cwds[n] !== null && !fs.existsSync(cwds[n])));
     } else {
       cwds = [rest === '' && !pushes ? homeDir(bash) : null];
     }
+    const certain = !conditional && cwds.every((dir) => dir === null || isFolder(dir));
+    if (!certain) stayed.push(...from);
+    if (pushes && certain) stack.push(from);
+    else if (pushes) stack.length = 0;
     continue;
   }
   for (const write of WRITES) {
-    const target = seg.match(write)?.groups;
-    if (!target) continue;
-    for (const cwd of cwds) {
-      const reason = writeReason(target, cwd);
-      if (reason) deny(reason);
+    for (const target of targetsOf(seg, write)) {
+      for (const cwd of cwds) {
+        const reason = writeReason(target, cwd);
+        if (reason) deny(reason);
+      }
     }
   }
 }
