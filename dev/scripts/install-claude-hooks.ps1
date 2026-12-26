@@ -41,10 +41,12 @@ $scopes = @(
 )
 
 # The tracked script a hook runs, or ''. Only the two command shapes the
-# templates have used count, with a script in one of the two hooks folders: a
-# personal hook may share the filename or take a tracked script as an argument.
+# templates have used count, run by pwsh or node, with a script in one of the
+# two hooks folders: a personal hook may share the filename or take a tracked
+# script as an argument.
 $ownFolders = @($scopes | ForEach-Object { [regex]::Escape(((Join-Path $_.dir 'hooks') -replace '\\', '/')) }) -join '|'
 function Get-HookScript($hook) {
+    if ("$($hook.command)" -notmatch '(^|[\\/])(pwsh|node)(\.exe)?$') { return '' }
     $text = ($hook.args -join ' ').Replace('$env:CLAUDE_PROJECT_DIR', $root).Replace('$env:USERPROFILE', $HOME) -replace '\\', '/'
     $shape = '^(?:-NoProfile -NonInteractive -Command & ")?(?:{0})/([\w-]+\.(?:ps1|mjs))(?:"; exit \$LASTEXITCODE)?$' -f $ownFolders
     if ($text -match $shape) { return $Matches[1] }

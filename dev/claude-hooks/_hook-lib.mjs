@@ -51,9 +51,10 @@ export function homeDir(bash) {
 }
 
 // The path a shell command really names: ~ is the home folder unless it is
-// quoted, and Git Bash (not PowerShell) spells C:\ as /c/.
+// quoted (in Bash also when a backslash follows, which escapes the next letter),
+// and Git Bash (not PowerShell) spells C:\ as /c/.
 export function shellPath(p, { quoted, bash }) {
-  const expanded = quoted ? p : p.replace(/^~(?=[\\/]|$)/, () => homeDir(bash));
+  const expanded = quoted ? p : p.replace(bash ? /^~(?=\/|$)/ : /^~(?=[\\/]|$)/, () => homeDir(bash));
   return isWindows && bash ? expanded.replace(/^\/([a-z])(\/|$)/i, '$1:/') : expanded;
 }
 

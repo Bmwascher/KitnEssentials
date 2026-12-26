@@ -169,18 +169,33 @@ try {
     Expect-Allow $gg 'sed -i on a feature branch' (& $sh 'sed -i s/a/b/ Core/Globals.lua' $feature)
     Expect-Allow $gg 'absolute write into a feature checkout, cwd on main' (& $sh "sed -i s/a/b/ $feature\Core\Globals.lua" $wt)
     # The shell expands ~ and Git Bash's /c/ spelling before the write happens.
+    # Bash reads ~ from HOME, so these cases set it rather than trust the caller's.
     $bashWt = '/' + $fwd.Substring(0, 1) + $fwd.Substring(2)
-    $homeWt = '~' + $fwd.Substring(($HOME -replace '\\', '/').Length)
-    foreach ($spelling in @($bashWt, $homeWt)) {
-        Expect-Deny $gg "write to $spelling" (& $sh "echo x > $spelling/Core/Globals.lua" $outside)
-        Expect-Deny $gg "cd $spelling, then a relative write" (& $sh "cd $spelling && echo x > Core/Globals.lua" $outside)
+    $savedHome = $env:HOME
+    $env:HOME = Split-Path $wt
+    try {
+        foreach ($spelling in @($bashWt, "~/$(Split-Path $wt -Leaf)")) {
+            Expect-Deny $gg "write to $spelling" (& $sh "echo x > $spelling/Core/Globals.lua" $outside)
+            Expect-Deny $gg "cd $spelling, then a relative write" (& $sh "cd $spelling && echo x > Core/Globals.lua" $outside)
+        }
+        Expect-Allow $gg 'unquoted ~ outside any repo' (& $sh "echo x > ~/$(Split-Path $outside -Leaf)/a.lua" $wt)
+        Expect-Deny $gg 'a backslash after ~ escapes in Bash' (& $sh 'echo x > ~\a.lua' $wt)
+        # A cd to a missing folder fails and leaves the shell in the checkout.
+        $gone = "~/$(Split-Path $wt -Leaf)-gone"
+        Expect-Deny $gg 'failed cd ; relative write' (& $sh "cd $gone; echo x > Core/Globals.lua" $wt)
+        Expect-Deny $gg 'failed cd || relative write' (& $sh "cd $gone || echo x > Core/Globals.lua" $wt)
+        Expect-Deny $gg 'failed cd && a command ; relative write' (& $sh "cd $gone && ls; echo x > Core/Globals.lua" $wt)
+        Expect-Allow $gg 'mkdir && cd && relative write' (& $sh "mkdir $gone && cd $gone && echo x > a.lua" $wt)
+    } finally { $env:HOME = $savedHome }
+    foreach ($to in @("$bashWt/Core/Globals.lua", "$bashWt/New Folder/a.lua", "$fwd/New Folder/a.lua", 'New Folder/a.lua')) {
+        Expect-Deny $gg "quoted write to $to" (& $sh "echo x > `"$to`"" $wt)
     }
+    Expect-Deny $gg 'sed -i on a quoted path with a space' (& $sh "sed -i 's/a b/c/' 'New Folder/a.lua'" $wt)
+    Expect-Allow $gg 'quoted path with a space under dev/' (& $sh 'echo x > "dev/New Folder/a.lua"' $wt)
     # A quoted ~ is a folder of that name, and /c/ is C:\ only to Git Bash.
     Expect-Deny $gg 'quoted ~ names a folder in the checkout' (& $sh 'echo x > "~/a.lua"' $wt)
     Expect-Deny $gg 'cd to a quoted ~, then a relative write' (& $sh "cd '~' && echo x > a.lua" $wt)
-    Expect-Allow $gg 'unquoted ~ outside any repo' (& $sh "echo x > $('~' + $outside.Substring($HOME.Length) -replace '\\', '/')/a.lua" $wt)
     Expect-Allow $gg '/c/ in PowerShell is a folder named c' (& $sh "Set-Content $bashWt/Core/Globals.lua x" $outside 'PowerShell')
-    $savedHome = $env:HOME
     $env:HOME = $wt
     try {
         Expect-Deny $gg '~ in Bash follows HOME' (& $sh 'echo x > ~/Core/Globals.lua' $outside)
@@ -218,7 +233,7 @@ export const denyReason = ({ rel, branch }) => (rel === 'src/a.js' ? `local rule
     }
     foreach ($case in @(
             @('does not load', "import './missing.mjs';"),
-            @('has a clashing group name', "export const targets = '(?<t>x)\\.js';"),
+            @('has a clashing group name', "export const targets = '(?<bare>x)\\.js';"),
             @('throws', "export const targets = 'x\\.js'; export const denyReason = () => { throw new Error('boom'); };"))) {
         [System.IO.File]::WriteAllText((Join-Path $localDir 'git-guard.local.mjs'), $case[1])
         $r = Invoke-Hook (Join-Path $localDir $gg) (& $sh 'echo x > x.js; echo x > Core/Globals.lua' $wt)
