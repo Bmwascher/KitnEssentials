@@ -19,9 +19,14 @@
 #
 # The user-scope guards are Node scripts so they also run on macOS. The
 # settings entries of their .ps1 predecessors are removed; the .ps1 files stay,
-# because a session started before the switch still calls them.
+# because a session started before the switch still calls them. The settings
+# entries name node by its full path: an app opened from the macOS Dock can
+# miss the Homebrew folder on PATH, and a guard that cannot start blocks nothing.
 
 $ErrorActionPreference = 'Stop'
+
+$node = (Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if (-not $node) { throw 'node is not on PATH, and the guard hooks need it. Install Node.js, open a new terminal and run this again. Nothing was changed.' }
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $templates = Join-Path $root 'dev\claude-hooks'
@@ -45,11 +50,11 @@ function Get-EntryScripts($entry) {
 # Merge the template's entries into a settings file: add what is missing per
 # event, keyed on the script filename; drop hooks for scripts that now live
 # in the other scope or were replaced (an entry bundling one with a personal
-# hook keeps the personal hook); leave everything else untouched. __HOME__ in a
-# template is this machine's home folder: hook args are passed without a shell,
-# so nothing else would expand it.
+# hook keeps the personal hook); leave everything else untouched. __HOME__ and
+# __NODE__ in a template are this machine's home folder and node program: hook
+# args are passed without a shell, so nothing else would expand them.
 function Merge-HookSettings([string]$templatePath, [string]$settingsPath, [string]$label, [string[]]$retire) {
-    $templateText = (Get-Content $templatePath -Raw).Replace('__HOME__', ($HOME -replace '\\', '/'))
+    $templateText = (Get-Content $templatePath -Raw).Replace('__HOME__', ($HOME -replace '\\', '/')).Replace('__NODE__', ($node -replace '\\', '/'))
     $template = $templateText | ConvertFrom-Json
     if (-not (Test-Path $settingsPath)) {
         Set-Content $settingsPath $templateText -NoNewline -Encoding UTF8
@@ -125,7 +130,7 @@ foreach ($scope in $scopes) {
         Write-Host "[install] $($scope.label) hooks/$name refreshed from dev/claude-hooks/"
     }
     foreach ($other in ($scopes | Where-Object { $_.label -ne $scope.label })) {
-        foreach ($name in $other.hooks) {
+        foreach ($name in $other.hooks + $other.replaced) {
             $stale = Join-Path $hooksDir $name
             if (Test-Path $stale) { Remove-Item $stale; Write-Host "[install] $($scope.label) hooks/$name removed (now $($other.label) scope)" }
         }
@@ -134,7 +139,7 @@ foreach ($scope in $scopes) {
 
 # 2. settings.json per scope.
 foreach ($scope in $scopes) {
-    $retire = @($scopes | Where-Object { $_.label -ne $scope.label } | ForEach-Object { $_.hooks }) + $scope.replaced
+    $retire = @($scopes | Where-Object { $_.label -ne $scope.label } | ForEach-Object { $_.hooks + $_.replaced }) + $scope.replaced
     Merge-HookSettings $scope.template (Join-Path $scope.dir 'settings.json') $scope.label $retire
 }
 
@@ -148,7 +153,7 @@ if (Test-Path $familySkills) {
     foreach ($dir in Get-ChildItem $familySkills -Directory) {
         $link = Join-Path $projSkills $dir.Name
         if (-not (Test-Path $link)) {
-            New-Item -ItemType Junction -Path $link -Target $dir.FullName | Out-Null
+            New-Item -ItemType ($IsWindows ? 'Junction' : 'SymbolicLink') -Path $link -Target $dir.FullName | Out-Null
             Write-Host "[install] junction .claude/skills/$($dir.Name) -> KitnDev family skills"
         }
     }

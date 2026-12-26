@@ -28,7 +28,8 @@
 // resolve too.
 // An optional git-guard.local.mjs beside this file adds machine-local write
 // rules. It exports `targets` (a regex source for further file names),
-// `isProtected(full)` and `denyReason({ top, rel, branch, where })`.
+// `isProtected(full)` and `denyReason({ top, rel, branch, where })`. When it
+// does not load, the rules here still run and an allowed call reports the error.
 // Known limits: `git checkout <path>` without `--` is indistinguishable from a
 // branch switch by text alone and is allowed. Matching is textual over the
 // whole command, quoted strings included, so a command that merely mentions a
@@ -131,16 +132,26 @@ for (const seg of segments) {
 }
 
 const localUrl = new URL('./git-guard.local.mjs', import.meta.url);
-const local = fs.existsSync(localUrl) ? await import(localUrl.href) : null;
+let local = null;
+let localError = '';
+try {
+  if (fs.existsSync(localUrl)) local = await import(localUrl.href);
+} catch (e) {
+  localError = `git-guard.local.mjs did not load, so its rules are off: ${e.message}`;
+}
 
 const NAME = String.raw`[^\s"'|;&<>]+\.(lua|xml)`;
-const TARGET = String.raw`["']?(?<t>${NAME}${local ? `|${local.targets}` : ''})["']?(?=[\s"'|;&)]|$)`;
-const WRITES = [
-  String.raw`\bsed(\.exe)?\s+(-[a-zA-Z]*i|--in-place)[^|;&]*?\s${TARGET}`,
-  String.raw`>{1,2}\s*${TARGET}`,
-  String.raw`\btee(\.exe)?\s+(-a\s+)?${TARGET}`,
-  String.raw`\b(Set-Content|Out-File|Add-Content|Tee-Object)\b[^|;&]*?(-(Literal|File)?Path\s+|\s)${TARGET}`,
-].map((source) => new RegExp(source, 'i'));
+// The local names are matched in a pass of their own, so a local target earlier
+// in a command cannot hide an addon write from the rule here.
+const WRITES = [NAME, ...(local ? [local.targets] : [])].flatMap((name) => {
+  const target = String.raw`["']?(?<t>${name})["']?(?=[\s"'|;&)]|$)`;
+  return [
+    String.raw`\bsed(\.exe)?\s+(-[a-zA-Z]*i|--in-place)[^|;&]*?\s${target}`,
+    String.raw`>{1,2}\s*${target}`,
+    String.raw`\btee(\.exe)?\s+(-a\s+)?${target}`,
+    String.raw`\b(Set-Content|Out-File|Add-Content|Tee-Object)\b[^|;&]*?(-(Literal|File)?Path\s+|\s)${target}`,
+  ].map((source) => new RegExp(source, 'i'));
+});
 
 function writeReason(target, cwd, cwdUnknown) {
   const t = native(shellPath(target));
@@ -212,4 +223,5 @@ for (const seg of segments) {
     if (reason) deny(reason);
   }
 }
+if (localError && !isAgy) finish(localError, 1);
 allow();

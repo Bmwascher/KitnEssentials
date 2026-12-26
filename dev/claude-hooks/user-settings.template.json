@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node",
+            "command": "__NODE__",
             "args": [
               "__HOME__/.claude/hooks/branch-guard.mjs"
             ],
@@ -20,7 +20,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node",
+            "command": "__NODE__",
             "args": [
               "__HOME__/.claude/hooks/git-guard.mjs"
             ],
@@ -36,7 +36,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node",
+            "command": "__NODE__",
             "args": [
               "__HOME__/.claude/hooks/luacheck-postedit.mjs"
             ],

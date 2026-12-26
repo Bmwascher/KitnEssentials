@@ -180,6 +180,44 @@ try {
     Expect-DenyText $gg 'git -C a feature checkout, then a relative write, cwd on main' (& $sh "git -C $feature status; echo x > Core/Globals.lua" $wt) @("'$wt\Core\Globals.lua'", "branch 'main'", "resolved against '$wt'")
     Expect-DenyText $gg 'absolute write names its path and branch' (& $sh "sed -i s/a/b/ $wt\Core\Globals.lua" $wt) @("'$wt\Core\Globals.lua'", "branch 'main'")
 
+    # Antigravity sends another payload and reads another answer.
+    $agy = { param($c) @{ toolCall = @{ name = 'run_command'; args = @{ CommandLine = $c } }; workspacePaths = @($wt) } }
+    $r = Invoke-Hook (Join-Path $templates $gg) (& $agy 'git add -A')
+    Check "$gg denies in Antigravity's shape" ($r.out -match '^\{"decision":"deny","reason":"Blanket staging') $r.out.Trim()
+    $r = Invoke-Hook (Join-Path $templates $gg) (& $agy 'echo x > Core/Globals.lua')
+    Check "$gg resolves an Antigravity write against the workspace" ($r.out -match '"decision":"deny"') $r.out.Trim()
+    $r = Invoke-Hook (Join-Path $templates $gg) (& $agy 'git status')
+    Check "$gg allows in Antigravity's shape" ($r.out.Trim() -eq '{}') $r.out.Trim()
+    # A machine-local rule file adds rules and never weakens the tracked ones.
+    $localDir = Join-Path $outside 'hooks'
+    New-Item -ItemType Directory -Path $localDir | Out-Null
+    foreach ($n in @($gg, '_hook-lib.mjs')) { Copy-Item (Join-Path $templates $n) $localDir }
+    [System.IO.File]::WriteAllText((Join-Path $localDir 'git-guard.local.mjs'), @'
+export const targets = String.raw`[^\s"'|;&<>]+\.js`;
+export const isProtected = () => false;
+export const denyReason = ({ rel, branch }) => (rel === 'src/a.js' ? `local rule: ${rel} on ${branch}` : null);
+'@)
+    foreach ($case in @(
+            @('denies its own target', 'echo x > src/a.js', 'local rule: src/a.js on main'),
+            @('allows what its rule allows', 'echo x > src/b.js', '^$'),
+            @('does not hide an addon write', 'sed -i s/a/b/ src/b.js Core/Globals.lua', 'writes addon code'))) {
+        $r = Invoke-Hook (Join-Path $localDir $gg) (& $sh $case[1] $wt)
+        Check "$gg with a local rule file $($case[0])" ($r.out.Trim() -match $case[2]) $r.out.Trim()
+    }
+    [System.IO.File]::WriteAllText((Join-Path $localDir 'git-guard.local.mjs'), "import './missing.mjs';")
+    $r = Invoke-Hook (Join-Path $localDir $gg) (& $sh 'echo x > Core/Globals.lua' $wt)
+    Check "$gg keeps its own rules beside a local rule file that does not load" ($r.out -match 'writes addon code') $r.out.Trim()
+    $r = Invoke-Hook (Join-Path $localDir $gg) (& $sh 'echo hi' $wt)
+    Check "$gg reports a local rule file that does not load" ($r.code -eq 1 -and $r.out -match 'its rules are off') "exit $($r.code) $($r.out.Trim())"
+    # A git.exe in the current folder must not stand in for the real one.
+    $fakeGit = Join-Path $outside 'git.exe'
+    Copy-Item (Join-Path $env:SystemRoot 'System32\whoami.exe') $fakeGit
+    $savedFlag = $env:NoDefaultCurrentDirectoryInExePath
+    $env:NoDefaultCurrentDirectoryInExePath = $null
+    Push-Location $outside
+    try { Expect-Deny $gg 'git.exe planted in the current folder' (& $sh "echo x > $wt\Core\Globals.lua" $outside) }
+    finally { Pop-Location; $env:NoDefaultCurrentDirectoryInExePath = $savedFlag; Remove-Item $fakeGit }
+
     # --- luacheck-postedit ----------------------------------------------------
     $lc = 'luacheck-postedit.mjs'
     $probe = Join-Path $wt 'dev\_hooktest_probe.lua'

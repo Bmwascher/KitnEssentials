@@ -436,9 +436,10 @@ User-scope hooks (`~/.claude/hooks/`, wired in `~/.claude/settings.json` from
 or blanket-stage work, and shell writes to addon code on main) and
 `luacheck-postedit.mjs` (PostToolUse, lints every .lua edit), sharing
 `_hook-lib.mjs`. They find the repo from the edited path, not from the project
-setting. They are Node scripts so the same files run on Windows and macOS; on
-macOS the wowlua-ls half of the lint hook is skipped, because its wrapper
-script is Windows-only. Write rules for one machine go in an optional
+setting. They are Node scripts so the same files run on Windows and macOS;
+Node.js must be installed first (the installer stops without it). On macOS the
+wowlua-ls half of the lint hook is skipped, because its wrapper script is
+Windows-only. Write rules for one machine go in an optional
 `git-guard.local.mjs` beside the installed copy (contract: the header of
 `git-guard.mjs`); the installer never touches it.
 

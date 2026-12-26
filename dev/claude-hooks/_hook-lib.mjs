@@ -7,6 +7,10 @@ import { spawnSync } from 'node:child_process';
 
 export const isWindows = process.platform === 'win32';
 
+// Windows starts a program found in the current folder before one on PATH, so
+// a repo could supply its own git.exe. This switches that off for every spawn.
+process.env.NoDefaultCurrentDirectoryInExePath = '1';
+
 export function readPayload() {
   try {
     const payload = JSON.parse(fs.readFileSync(0, 'utf8').replace(/^\uFEFF/, ''));
