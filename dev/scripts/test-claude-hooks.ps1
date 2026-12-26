@@ -201,12 +201,18 @@ try {
                 "false && cd $home_; echo x > Core/Globals.lua",
                 "cd $home_ | cat; echo x > Core/Globals.lua",
                 "cd $home_ & echo x > Core/Globals.lua",
-                "pushd $home_; pushd gone; popd; echo x > Core/Globals.lua")) {
+                "pushd $home_; pushd gone; popd; echo x > Core/Globals.lua",
+                "cd ~/$(Split-Path $wt -Leaf) || cd ~/$(Split-Path $feature -Leaf) && echo x > Core/Globals.lua",
+                "cd $home_ | cat && echo x > Core/Globals.lua",
+                "cd $home_ | echo x > Core/Globals.lua",
+                "false &&`ncd $home_`necho x > Core/Globals.lua",
+                "cd $home_ && ls & echo x > Core/Globals.lua")) {
             Expect-Deny $gg $c (& $sh $c $wt)
         }
         foreach ($c in @(
                 "mkdir -p $home_-new && cd $home_-new && printf x | tee a.lua",
                 "cd $home_; echo x > a.lua", "cd $home_`necho x > a.lua", "cd $home_ && ls; echo x > a.lua",
+                "mkdir -p $home_-new &&`ncd $home_-new &&`necho x > a.lua",
                 "pushd $home_; echo x > a.lua; popd")) {
             Expect-Allow $gg $c (& $sh $c $wt)
         }

@@ -39,8 +39,9 @@
 // variable when it must appear. PowerShell expands a quoted ~ as well; the hook
 // reads it as a folder of that name. A write target with a space in it is
 // recognized only in quotes, and one that holds ; | & < or > not at all; a cd
-// operand with a space counts as unresolved. When git itself is not on PATH the
-// write guard denies addon-code writes rather than guessing the branch.
+// operand with a space counts as unresolved, and a cd behind (, { or if is not
+// seen. When git itself is not on PATH the write guard denies addon-code writes
+// rather than guessing the branch.
 // Output contract: silent exit 0 = allow; JSON permissionDecision=deny = block.
 // Antigravity sends the command as toolCall.args.CommandLine and expects {} or
 // {"decision":"deny"} instead.
@@ -130,8 +131,9 @@ function gitReason(seg) {
 
 // Each chained segment is evaluated independently: `git restore --staged A &&
 // git restore B` must not let the first segment's --staged bless the second.
-// The elements at odd positions are the separators; the & of 2>&1 is not one.
-const segments = String(cmd).split(/(\r?\n|&&|\|\||[;|]|(?<!>)&(?!>))/);
+// The elements at odd positions are the separators; the & of 2>&1 is not one, and
+// an operator at the end of a line goes on with the next line.
+const segments = String(cmd).replace(/(&&|\|\||\|)(?:\s|\\\r?\n)+/g, '$1 ').split(/(\r?\n|&&|\|\||[;|]|(?<!>)&(?!>))/);
 for (const seg of segments) {
   const reason = gitReason(seg);
   if (reason) deny(reason);
@@ -216,32 +218,46 @@ function writeReason({ quoted, bare }, cwd) {
 // target the hook cannot resolve (a variable, `cd -`, a missing operand) makes
 // the directory null, after which relative writes are denied rather than
 // resolved against the wrong place. `cwds` holds every folder the shell may be
-// in. A cd that may fail (no such folder), be skipped (behind && or ||) or run
-// in a subshell (a pipe, &) leaves the shell where it was: the old folders join
-// when its && chain ends, because within the chain what follows ran only after
-// the cd did. After such a pushd or popd the directory stack is unknown, and a
-// popd may then end in any folder the command has been in, or in none known.
+// in, because a change does not always take:
+// - Behind && or to no existing folder, it may not run or may fail. What follows
+//   in its && chain runs only if it worked, so the old folders wait in `stayed`
+//   and join when the chain ends.
+// - Behind || it may be skipped, and in a pipe it moves a subshell only. What
+//   follows runs either way, so the old folders join at once.
+// - An & runs the whole list before it in a subshell: the folders of the list's
+//   start join.
+// The directory stack is unknown after any of these, and a popd may then end in
+// any folder the command has been in, or in none known.
 const workspace = Array.isArray(payload.workspacePaths) ? payload.workspacePaths[0] : null;
 let cwds = [path.resolve(!payload.cwd && isAgy && workspace ? workspace : baseDir(payload))];
+let listStart = cwds;
 let stayed = [];
 const visited = new Set(cwds);
 const stack = [];
+const join = (dirs) => { cwds = [...new Set([...cwds, ...dirs])]; };
 const isFolder = (dir) => fs.existsSync(dir) && fs.statSync(dir).isDirectory();
 for (const [i, seg] of segments.entries()) {
   if (i % 2) {
     if (seg !== '&&' && seg !== '|') {
-      cwds = [...new Set([...cwds, ...stayed])];
+      join(stayed);
       stayed = [];
+      if (seg === '&') {
+        join(listStart);
+        stack.length = 0;
+      }
+      if (seg !== '||') listStart = cwds;
     }
     continue;
   }
   const from = cwds;
-  const conditional = /&&|\|/.test(segments[i - 1] ?? '') || /^[&|]$/.test(segments[i + 1] ?? '');
+  const mayStay = /^\|/.test(segments[i - 1] ?? '') || segments[i + 1] === '|';
+  const conditional = mayStay || segments[i - 1] === '&&';
+  const keepOld = () => (mayStay ? join(from) : stayed.push(...from));
   if (/^\s*(popd|Pop-Location)\b/i.test(seg)) {
     cwds = stack.pop() ?? [null, ...visited];
     if (conditional) {
       stack.length = 0;
-      stayed.push(...from);
+      keepOld();
     }
     continue;
   }
@@ -259,7 +275,7 @@ for (const [i, seg] of segments.entries()) {
     }
     for (const dir of cwds) if (dir !== null) visited.add(dir);
     const certain = !conditional && cwds.every((dir) => dir === null || isFolder(dir));
-    if (!certain) stayed.push(...from);
+    if (!certain) keepOld();
     if (pushes && certain) stack.push(from);
     else if (pushes) stack.length = 0;
     continue;
